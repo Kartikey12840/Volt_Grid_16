@@ -1,4 +1,5 @@
 import React from 'react';
+import { cn } from '../../utils/cn.js';
 
 export default function Badge({ children, variant = 'emerald', size = 'sm', className = '' }) {
   const variants = {
@@ -17,7 +18,7 @@ export default function Badge({ children, variant = 'emerald', size = 'sm', clas
   };
 
   return (
-    <span className={`inline-flex items-center gap-1 font-semibold rounded-md border ${variants[variant] || variants.emerald} ${sizes[size] || sizes.sm} ${className}`}>
+    <span className={cn('inline-flex items-center gap-1 font-semibold rounded-md border', variants[variant] || variants.emerald, sizes[size] || sizes.sm, className)}>
       {children}
     </span>
   );

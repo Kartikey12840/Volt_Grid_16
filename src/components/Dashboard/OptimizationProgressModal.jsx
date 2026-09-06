@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Loader2, CheckCircle2, Cpu, Flame, MapPin, BarChart2 } from 'lucide-react';
+import confetti from 'canvas-confetti';
 
 const STEPS = [
   { id: 1, title: 'Analyzing demand & traffic signals...', icon: Flame },
@@ -25,6 +26,16 @@ export default function OptimizationProgressModal({ isOpen, onComplete, cityData
         } else {
           clearInterval(interval);
           setTimeout(() => {
+            try {
+              confetti({
+                particleCount: 65,
+                spread: 60,
+                origin: { y: 0.65 },
+                colors: ['#10b981', '#06b6d4', '#3b82f6', '#f59e0b']
+              });
+            } catch (e) {
+              // Ignore if canvas not available
+            }
             onComplete();
           }, 350);
           return prev;

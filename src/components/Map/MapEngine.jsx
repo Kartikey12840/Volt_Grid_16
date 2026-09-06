@@ -47,6 +47,9 @@ export default function MapEngine({
     if (!mapContainerRef.current) return;
 
     if (!mapInstanceRef.current) {
+      if (mapContainerRef.current._leaflet_id) {
+        delete mapContainerRef.current._leaflet_id;
+      }
       const map = L.map(mapContainerRef.current, {
         center: cityData.center,
         zoom: cityData.zoom,
@@ -107,6 +110,10 @@ export default function MapEngine({
 
     return () => {
       resizeObserver.disconnect();
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove();
+        mapInstanceRef.current = null;
+      }
     };
   }, [cityData.id, interactive]);
 

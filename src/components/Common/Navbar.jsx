@@ -5,14 +5,11 @@ import {
   Sliders, 
   BarChart3, 
   BookmarkCheck, 
-  FileText, 
   BookOpen, 
   Sparkles,
-  Download,
-  Share2
+  Download
 } from 'lucide-react';
 import { CITIES_LIST } from '../../data/cities.js';
-import Badge from './Badge.jsx';
 
 export default function Navbar({
   activeView,
