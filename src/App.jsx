@@ -4,13 +4,18 @@ import LandingPage from './components/Landing/LandingPage.jsx';
 import PlanningDashboard from './components/Dashboard/PlanningDashboard.jsx';
 import NetworkAnalyticsView from './components/Analytics/NetworkAnalyticsView.jsx';
 import ScenarioManager from './components/Scenarios/ScenarioManager.jsx';
+import PersonalDashboard from './components/User/PersonalDashboard.jsx';
+import AdminDashboard from './components/Admin/AdminDashboard.jsx';
+import AuthModal from './components/Auth/AuthModal.jsx';
 import ExportReportModal from './components/Reports/ExportReportModal.jsx';
 import MethodologyModal from './components/Methodology/MethodologyModal.jsx';
+import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { getCityData, CITIES_MAP } from './data/cities.js';
 import { runOptimization } from './utils/optimizer.js';
 
-export default function App() {
-  const [activeView, setActiveView] = useState('landing'); // 'landing' | 'planning' | 'analytics' | 'scenarios'
+function MainLayout() {
+  const { currentUser, isAuthenticated, isAdmin } = useAuth();
+  const [activeView, setActiveView] = useState('landing'); // 'landing' | 'planning' | 'analytics' | 'scenarios' | 'user_dashboard' | 'admin_console'
   const [currentCityId, setCurrentCityId] = useState('bengaluru');
   const [selectedCandidate, setSelectedCandidate] = useState(null);
   const [optimizationResult, setOptimizationResult] = useState(null);
@@ -20,6 +25,7 @@ export default function App() {
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isMethodologyOpen, setIsMethodologyOpen] = useState(false);
   const [isAIOpen, setIsAIOpen] = useState(false);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
 
   const cityData = getCityData(currentCityId);
 
@@ -99,10 +105,23 @@ export default function App() {
     try {
       const existing = JSON.parse(localStorage.getItem('chargeopt_saved_scenarios') || '[]');
       localStorage.setItem('chargeopt_saved_scenarios', JSON.stringify([newScenario, ...existing]));
-      alert('Scenario successfully saved!');
+      alert('Scenario successfully saved to your workspace!');
     } catch (e) {
       console.error(e);
     }
+  };
+
+  // Handle View Navigation with Guarding
+  const navigateToView = (viewName) => {
+    if (viewName === 'admin_console' && !isAdmin) {
+      setIsAuthModalOpen(true);
+      return;
+    }
+    if (viewName === 'user_dashboard' && !isAuthenticated) {
+      setIsAuthModalOpen(true);
+      return;
+    }
+    setActiveView(viewName);
   };
 
   return (
@@ -110,7 +129,7 @@ export default function App() {
       {/* Top Universal Navbar */}
       <Navbar
         activeView={activeView}
-        setActiveView={setActiveView}
+        setActiveView={navigateToView}
         currentCityId={currentCityId}
         onCityChange={handleCityChange}
         activeScenarioName={activeScenarioName}
@@ -118,6 +137,7 @@ export default function App() {
         onOpenExport={() => setIsExportOpen(true)}
         onOpenMethodology={() => setIsMethodologyOpen(true)}
         onToggleAI={() => setIsAIOpen(prev => !prev)}
+        onOpenAuth={() => setIsAuthModalOpen(true)}
       />
 
       {/* Main View Router */}
@@ -157,6 +177,19 @@ export default function App() {
             currentCityId={currentCityId}
           />
         )}
+
+        {activeView === 'user_dashboard' && (
+          <PersonalDashboard
+            onOpenPlanning={() => setActiveView('planning')}
+            onLoadScenario={handleLoadScenario}
+          />
+        )}
+
+        {activeView === 'admin_console' && (
+          <AdminDashboard
+            onOpenPlanning={() => setActiveView('planning')}
+          />
+        )}
       </main>
 
       {/* Universal Modals */}
@@ -171,6 +204,22 @@ export default function App() {
         isOpen={isMethodologyOpen}
         onClose={() => setIsMethodologyOpen(false)}
       />
+
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        onClose={() => setIsAuthModalOpen(false)}
+        onSuccess={() => {
+          // If admin, go to admin console, else user dashboard
+        }}
+      />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <MainLayout />
+    </AuthProvider>
   );
 }
