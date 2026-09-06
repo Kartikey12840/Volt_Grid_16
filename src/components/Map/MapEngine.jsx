@@ -14,12 +14,25 @@ export default function MapEngine({
   cityData,
   selectedCandidate,
   onSelectCandidate,
+  selectedStation,
+  onSelectStation,
   optimizationResult,
-  layers,
-  customSelectedIds = []
+  layers = {
+    showExisting: true,
+    showDemand: true,
+    showGaps: true,
+    showCandidates: true,
+    showGrid: false,
+    showRadius: true,
+  },
+  customSelectedIds = [],
+  interactive = true,
+  height = '100%'
 }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
+  const stationMarkersRef = useRef({});
+  const candidateMarkersRef = useRef({});
   const layerGroupsRef = useRef({
     existing: null,
     demand: null,
@@ -38,17 +51,22 @@ export default function MapEngine({
         center: cityData.center,
         zoom: cityData.zoom,
         zoomControl: false,
-        attributionControl: true
+        attributionControl: true,
+        scrollWheelZoom: interactive,
+        dragging: interactive,
+        touchZoom: interactive
       });
 
-      // Add CartoDB Dark Matter tile layer for a sleek dark GIS aesthetic
+      // Sleek high-contrast CartoDB Dark Matter tile layer
       L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
         attribution: '&copy; <a href="https://carto.com/">CARTO</a> &copy; <a href="https://www.openstreetmap.org/">OpenStreetMap</a>',
         subdomains: 'abcd',
         maxZoom: 19
       }).addTo(map);
 
-      L.control.zoom({ position: 'bottomright' }).addTo(map);
+      if (interactive) {
+        L.control.zoom({ position: 'bottomright' }).addTo(map);
+      }
 
       // Create LayerGroups
       layerGroupsRef.current.demand = L.layerGroup().addTo(map);
@@ -59,17 +77,38 @@ export default function MapEngine({
       layerGroupsRef.current.candidates = L.layerGroup().addTo(map);
 
       mapInstanceRef.current = map;
+
+      // Handle Resize smoothly
+      setTimeout(() => {
+        if (mapInstanceRef.current) {
+          mapInstanceRef.current.invalidateSize();
+        }
+      }, 250);
     }
 
     // Fly to city center on city switch
     if (mapInstanceRef.current) {
       mapInstanceRef.current.flyTo(cityData.center, cityData.zoom, { duration: 1.2 });
+      setTimeout(() => {
+        if (mapInstanceRef.current) mapInstanceRef.current.invalidateSize();
+      }, 300);
+    }
+
+    // ResizeObserver to prevent any gray-container bugs
+    const resizeObserver = new ResizeObserver(() => {
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.invalidateSize();
+      }
+    });
+
+    if (mapContainerRef.current) {
+      resizeObserver.observe(mapContainerRef.current);
     }
 
     return () => {
-      // Clean up on component unmount if needed
+      resizeObserver.disconnect();
     };
-  }, [cityData.id]);
+  }, [cityData.id, interactive]);
 
   // 2. Pan/zoom to selected candidate
   useEffect(() => {
@@ -78,9 +117,30 @@ export default function MapEngine({
       duration: 1.0,
       easeLinearity: 0.25
     });
+    
+    // Auto-open tooltip/popup
+    const marker = candidateMarkersRef.current[selectedCandidate.id];
+    if (marker) {
+      marker.openTooltip();
+    }
   }, [selectedCandidate?.id]);
 
-  // 3. Render Layers whenever data, optimization result, or layers toggle changes
+  // 3. Pan/zoom to selected existing station
+  useEffect(() => {
+    if (!mapInstanceRef.current || !selectedStation) return;
+    mapInstanceRef.current.flyTo([selectedStation.lat, selectedStation.lng], 15, {
+      duration: 1.0,
+      easeLinearity: 0.25
+    });
+
+    // Auto-open station popup
+    const marker = stationMarkersRef.current[selectedStation.id];
+    if (marker) {
+      marker.openPopup();
+    }
+  }, [selectedStation?.id]);
+
+  // 4. Render Layers whenever data, optimization result, or layers toggle changes
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
@@ -94,6 +154,8 @@ export default function MapEngine({
     candidates.clearLayers();
     grid.clearLayers();
     radius.clearLayers();
+    stationMarkersRef.current = {};
+    candidateMarkersRef.current = {};
 
     // A. Render Demand Heatmap / Zones
     if (layers.showDemand && cityData.demandZones) {
@@ -148,12 +210,23 @@ export default function MapEngine({
         });
     }
 
-    // C. Render Existing Stations
+    // C. Render Existing Operational Charging Stations
     if (layers.showExisting && cityData.existingStations) {
       cityData.existingStations.forEach(stn => {
+        const isSelected = selectedStation?.id === stn.id;
+        
+        const pulseEffect = isSelected ? `
+          <div class="absolute inset-0 -m-2 rounded-full border-2 border-cyan-400 animate-pulse-ring-cyan pointer-events-none"></div>
+        ` : '';
+
         const iconHtml = `
-          <div class="relative flex items-center justify-center w-7 h-7 rounded-full bg-cyan-950 border border-cyan-400 text-cyan-300 shadow-md shadow-cyan-950/80 cursor-pointer hover:scale-110 transition-transform">
-            <span class="text-xs font-bold">⚡</span>
+          <div class="relative flex items-center justify-center cursor-pointer hover:scale-125 transition-transform">
+            ${pulseEffect}
+            <div class="flex items-center justify-center w-7 h-7 rounded-full ${
+              isSelected ? 'bg-cyan-500 text-dark-950 ring-2 ring-cyan-300 shadow-glow-cyan' : 'bg-cyan-950 border border-cyan-400 text-cyan-300 shadow-md'
+            }">
+              <span class="text-xs font-bold">⚡</span>
+            </div>
           </div>
         `;
 
@@ -166,11 +239,17 @@ export default function MapEngine({
         });
 
         const marker = L.marker([stn.lat, stn.lng], { icon: customIcon });
+
+        marker.on('click', () => {
+          if (onSelectStation) {
+            onSelectStation(stn);
+          }
+        });
         
         marker.bindPopup(`
-          <div class="p-3 font-sans text-xs min-w-[210px]">
-            <div class="flex items-center justify-between gap-2 mb-1">
-              <span class="text-[10px] uppercase font-bold text-cyan-400 bg-cyan-950/80 px-2 py-0.5 rounded border border-cyan-800">
+          <div class="p-3 font-sans text-xs min-w-[220px]">
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+              <span class="text-[10px] uppercase font-bold text-cyan-400 bg-cyan-950/90 px-2 py-0.5 rounded border border-cyan-800">
                 ${stn.operator}
               </span>
               <span class="text-[10px] text-emerald-400 font-semibold flex items-center gap-1">
@@ -180,13 +259,17 @@ export default function MapEngine({
             <h4 class="font-bold text-sm text-slate-100 my-1">${stn.name}</h4>
             <p class="text-slate-400 text-[11px] mb-2">${stn.address}</p>
             <div class="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-700/60 text-[11px]">
-              <div><span class="text-slate-500">Power:</span> <strong class="text-slate-200">${stn.power_kw} kW</strong></div>
+              <div><span class="text-slate-500">Power:</span> <strong class="text-cyan-300">${stn.power_kw} kW</strong></div>
               <div><span class="text-slate-500">Ports:</span> <strong class="text-slate-200">${stn.ports} Plugs</strong></div>
+            </div>
+            <div class="text-[10px] text-slate-400 mt-2 bg-dark-950/60 p-1.5 rounded border border-slate-800">
+              ${stn.charger_type}
             </div>
           </div>
         `);
 
         marker.addTo(existing);
+        stationMarkersRef.current[stn.id] = marker;
       });
     }
 
@@ -257,7 +340,9 @@ export default function MapEngine({
         const marker = L.marker([cand.lat, cand.lng], { icon: customIcon, zIndexOffset: isRecommended ? 500 : 100 });
 
         marker.on('click', () => {
-          onSelectCandidate(cand);
+          if (onSelectCandidate) {
+            onSelectCandidate(cand);
+          }
         });
 
         marker.bindTooltip(`
@@ -274,6 +359,7 @@ export default function MapEngine({
         `, { sticky: true });
 
         marker.addTo(candidates);
+        candidateMarkersRef.current[cand.id] = marker;
 
         // F. Render 2.5km Coverage Radius if recommended or selected or radius toggled
         if (layers.showRadius || isRecommended || isSelected) {
@@ -292,10 +378,10 @@ export default function MapEngine({
       });
     }
 
-  }, [cityData, selectedCandidate, optimizationResult, layers, customSelectedIds]);
+  }, [cityData, selectedCandidate, selectedStation, optimizationResult, layers, customSelectedIds]);
 
   return (
-    <div className="relative w-full h-full bg-dark-950">
+    <div className="relative w-full h-full bg-dark-950" style={{ height }}>
       <div ref={mapContainerRef} className="w-full h-full" />
     </div>
   );

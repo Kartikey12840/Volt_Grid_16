@@ -11,7 +11,8 @@ import {
   RotateCcw,
   CheckCircle2,
   ChevronRight,
-  Maximize2
+  Maximize2,
+  Zap
 } from 'lucide-react';
 import MapEngine from '../Map/MapEngine.jsx';
 import MapLayerControl from '../Map/MapLayerControl.jsx';
@@ -19,6 +20,7 @@ import MapLegend from '../Map/MapLegend.jsx';
 import OptimizationControls from './OptimizationControls.jsx';
 import OptimizationProgressModal from './OptimizationProgressModal.jsx';
 import CandidateList from './CandidateList.jsx';
+import ExistingStationsList from './ExistingStationsList.jsx';
 import SiteDetailPanel from './SiteDetailPanel.jsx';
 import WhatIfSimulator from '../Simulator/WhatIfSimulator.jsx';
 import CandidateComparisonModal from '../Comparison/CandidateComparisonModal.jsx';
@@ -36,8 +38,9 @@ export default function PlanningDashboard({
   isAIOpen,
   setIsAIOpen
 }) {
-  // Navigation tabs inside right sidebar
-  const [rightTab, setRightTab] = useState('recommendations'); // 'recommendations' | 'details' | 'simulator'
+  // Navigation tabs inside right sidebar: 'recommendations' | 'stations' | 'details' | 'simulator'
+  const [rightTab, setRightTab] = useState('recommendations');
+  const [selectedStation, setSelectedStation] = useState(null);
 
   // Map layer states
   const [layers, setLayers] = useState({
@@ -58,10 +61,13 @@ export default function PlanningDashboard({
   const [isCompareOpen, setIsCompareOpen] = useState(false);
   const [customSimSelectedIds, setCustomSimSelectedIds] = useState([]);
 
-  // Auto-select candidate if none selected
+  // Auto-select candidate & station if none selected
   useEffect(() => {
     if (cityData?.candidateSites?.length > 0 && !selectedCandidate) {
       setSelectedCandidate(cityData.candidateSites[0]);
+    }
+    if (cityData?.existingStations?.length > 0 && !selectedStation) {
+      setSelectedStation(cityData.existingStations[0]);
     }
   }, [cityData]);
 
@@ -106,7 +112,7 @@ export default function PlanningDashboard({
     }
   };
 
-  // Handle Search Filter
+  // Handle Search Filter for candidates
   const filteredCandidates = (optimizationResult?.allCandidatesScored || cityData.candidateSites).filter((c) =>
     c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
     c.city.toLowerCase().includes(searchQuery.toLowerCase())
@@ -128,6 +134,11 @@ export default function PlanningDashboard({
   const handleSimulateCandidate = (cand) => {
     setSelectedCandidate(cand);
     setRightTab('simulator');
+  };
+
+  const handleStationClick = (stn) => {
+    setSelectedStation(stn);
+    setRightTab('stations');
   };
 
   const counts = {
@@ -153,6 +164,25 @@ export default function PlanningDashboard({
           />
         </div>
 
+        {/* Quick Infrastructure Summary Widget */}
+        <div className="bg-dark-850/80 border border-slate-800 p-3 rounded-xl flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg bg-cyan-950 border border-cyan-800 flex items-center justify-center text-cyan-300 font-bold text-xs">
+              ⚡
+            </div>
+            <div>
+              <span className="text-[10px] uppercase font-bold text-slate-400 block">Existing Infrastructure</span>
+              <span className="text-xs font-bold text-slate-200">{counts.existing} Chargers in {cityData.name}</span>
+            </div>
+          </div>
+          <button
+            onClick={() => setRightTab('stations')}
+            className="text-[11px] font-bold text-cyan-400 hover:text-cyan-300 hover:underline transition-all"
+          >
+            View List →
+          </button>
+        </div>
+
         {/* Optimization Controls */}
         <OptimizationControls
           objectiveId={objectiveId}
@@ -174,7 +204,7 @@ export default function PlanningDashboard({
       </aside>
 
       {/* 2. CENTER: Interactive Geospatial Leaflet Map */}
-      <main className="flex-1 relative h-[450px] lg:h-full bg-dark-950">
+      <main className="flex-1 relative h-[500px] lg:h-full bg-dark-950">
         <MapEngine
           cityData={cityData}
           selectedCandidate={selectedCandidate}
@@ -182,6 +212,8 @@ export default function PlanningDashboard({
             setSelectedCandidate(cand);
             setRightTab('details');
           }}
+          selectedStation={selectedStation}
+          onSelectStation={handleStationClick}
           optimizationResult={optimizationResult}
           layers={layers}
           customSelectedIds={customSimSelectedIds}
@@ -192,8 +224,12 @@ export default function PlanningDashboard({
           <MapPin className="w-4 h-4 text-emerald-400" />
           <span className="font-bold">{cityData.name}</span>
           <span className="text-slate-500">•</span>
+          <span className="text-cyan-400 font-mono font-semibold flex items-center gap-1">
+            ⚡ {counts.existing} Existing
+          </span>
+          <span className="text-slate-500">•</span>
           <span className="text-emerald-400 font-mono font-semibold">
-            {optimizationResult ? `${optimizationResult.selectedCandidates.length} Hubs Recommended` : 'Interactive Mode'}
+            {optimizationResult ? `${optimizationResult.selectedCandidates.length} Recommended` : `${counts.candidates} Candidates`}
           </span>
         </div>
 
@@ -209,27 +245,37 @@ export default function PlanningDashboard({
         <div className="flex items-center gap-1 bg-dark-950 p-1 rounded-xl border border-slate-800">
           <button
             onClick={() => setRightTab('recommendations')}
-            className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${
+            className={`flex-1 py-1.5 text-[11px] font-bold rounded-lg transition-all ${
               rightTab === 'recommendations'
                 ? 'bg-emerald-500 text-dark-950 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            Ranked Sites
+            Ranked
+          </button>
+          <button
+            onClick={() => setRightTab('stations')}
+            className={`flex-1 py-1.5 text-[11px] font-bold rounded-lg transition-all ${
+              rightTab === 'stations'
+                ? 'bg-cyan-500 text-dark-950 shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            Stations ({counts.existing})
           </button>
           <button
             onClick={() => setRightTab('details')}
-            className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${
+            className={`flex-1 py-1.5 text-[11px] font-bold rounded-lg transition-all ${
               rightTab === 'details'
                 ? 'bg-emerald-500 text-dark-950 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            Why This Site?
+            Why Site?
           </button>
           <button
             onClick={() => setRightTab('simulator')}
-            className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${
+            className={`flex-1 py-1.5 text-[11px] font-bold rounded-lg transition-all ${
               rightTab === 'simulator'
                 ? 'bg-emerald-500 text-dark-950 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
@@ -253,6 +299,17 @@ export default function PlanningDashboard({
             onOpenCompare={() => setIsCompareOpen(true)}
             compareList={compareList}
             onToggleCompare={handleToggleCompare}
+          />
+        )}
+
+        {rightTab === 'stations' && (
+          <ExistingStationsList
+            stations={cityData.existingStations || []}
+            selectedStation={selectedStation}
+            onSelectStation={(stn) => {
+              setSelectedStation(stn);
+            }}
+            cityName={cityData.name}
           />
         )}
 

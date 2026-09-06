@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { 
   Zap, 
   MapPin, 
@@ -10,21 +10,27 @@ import {
   Cpu, 
   BarChart3,
   Layers,
-  CheckCircle2
+  CheckCircle2,
+  Maximize2
 } from 'lucide-react';
 import Badge from '../Common/Badge.jsx';
-import { CITIES_LIST } from '../../data/cities.js';
+import MapEngine from '../Map/MapEngine.jsx';
+import { CITIES_LIST, getCityData } from '../../data/cities.js';
 
 export default function LandingPage({ onStartPlanning, onExploreDemo }) {
+  const [previewCityId, setPreviewCityId] = useState('bengaluru');
+  const [selectedStation, setSelectedStation] = useState(null);
+  const cityData = getCityData(previewCityId);
+
   return (
     <div className="min-h-screen bg-dark-950 text-slate-100 flex flex-col selection:bg-emerald-500/30 selection:text-emerald-300">
       {/* Hero Section */}
-      <section className="relative pt-16 pb-20 px-4 sm:px-6 lg:px-8 overflow-hidden">
+      <section className="relative pt-12 pb-8 px-4 sm:px-6 lg:px-8 overflow-hidden">
         {/* Ambient Glow Backdrops */}
         <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[300px] bg-emerald-500/10 blur-[120px] rounded-full pointer-events-none" />
         <div className="absolute top-1/3 left-1/3 w-[400px] h-[250px] bg-cyan-500/10 blur-[100px] rounded-full pointer-events-none" />
 
-        <div className="max-w-5xl mx-auto text-center relative z-10 space-y-6">
+        <div className="max-w-5xl mx-auto text-center relative z-10 space-y-5">
           {/* Top Pill */}
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-xs font-semibold shadow-glow-emerald animate-fade-in">
             <Sparkles className="w-3.5 h-3.5 text-cyan-300" />
@@ -45,11 +51,12 @@ export default function LandingPage({ onStartPlanning, onExploreDemo }) {
           </div>
 
           {/* Primary & Secondary Call to Actions */}
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
             <button
               onClick={onExploreDemo}
               className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-400 hover:from-emerald-300 hover:to-teal-300 text-dark-950 font-extrabold text-sm shadow-glow-emerald transition-all flex items-center justify-center gap-2 group cursor-pointer"
             >
+              <Zap className="w-4 h-4 fill-dark-950" />
               <span>Explore Demo (Bengaluru)</span>
               <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </button>
@@ -59,30 +66,107 @@ export default function LandingPage({ onStartPlanning, onExploreDemo }) {
               className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-dark-850 hover:bg-slate-800 text-slate-200 border border-slate-700/80 font-bold text-sm transition-all flex items-center justify-center gap-2"
             >
               <Compass className="w-4 h-4 text-emerald-400" />
-              <span>Start Planning Dashboard</span>
+              <span>Open Planning Dashboard</span>
             </button>
           </div>
 
           {/* Key Metric Highlights */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-8 max-w-4xl mx-auto">
-            <div className="bg-dark-900/80 backdrop-blur-md border border-slate-800 rounded-2xl p-4 text-center">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 max-w-4xl mx-auto">
+            <div className="bg-dark-900/80 backdrop-blur-md border border-slate-800 rounded-2xl p-3.5 text-center">
               <div className="text-2xl sm:text-3xl font-mono font-extrabold text-emerald-400">+13.4%</div>
               <div className="text-[11px] text-slate-400 uppercase font-semibold mt-1">Projected Coverage Lift</div>
             </div>
 
-            <div className="bg-dark-900/80 backdrop-blur-md border border-slate-800 rounded-2xl p-4 text-center">
+            <div className="bg-dark-900/80 backdrop-blur-md border border-slate-800 rounded-2xl p-3.5 text-center">
               <div className="text-2xl sm:text-3xl font-mono font-extrabold text-cyan-400">90 / 100</div>
               <div className="text-[11px] text-slate-400 uppercase font-semibold mt-1">Marathahalli Benchmark</div>
             </div>
 
-            <div className="bg-dark-900/80 backdrop-blur-md border border-slate-800 rounded-2xl p-4 text-center">
+            <div className="bg-dark-900/80 backdrop-blur-md border border-slate-800 rounded-2xl p-3.5 text-center">
               <div className="text-2xl sm:text-3xl font-mono font-extrabold text-amber-400">MCLP</div>
               <div className="text-[11px] text-slate-400 uppercase font-semibold mt-1">Greedy Optimization</div>
             </div>
 
-            <div className="bg-dark-900/80 backdrop-blur-md border border-slate-800 rounded-2xl p-4 text-center">
+            <div className="bg-dark-900/80 backdrop-blur-md border border-slate-800 rounded-2xl p-3.5 text-center">
               <div className="text-2xl sm:text-3xl font-mono font-extrabold text-purple-400">100%</div>
               <div className="text-[11px] text-slate-400 uppercase font-semibold mt-1">Explainable Factors</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* LIVE INTERACTIVE MAP PREVIEW SECTION */}
+      <section className="py-6 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-6xl mx-auto space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-dark-900/90 border border-slate-800/90 p-4 rounded-2xl shadow-xl">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-mono font-bold text-emerald-400 bg-emerald-950 px-2 py-0.5 rounded border border-emerald-800">
+                  LIVE INTERACTIVE MAP
+                </span>
+                <h3 className="text-base font-bold text-slate-100 flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-emerald-400" />
+                  Charging Station Locations & Coverage Gaps
+                </h3>
+              </div>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Explore operational fast charging stations (⚡ cyan) and candidate expansion sites in {cityData.name}. Click any station for details.
+              </p>
+            </div>
+
+            {/* City Switcher on Map */}
+            <div className="flex items-center gap-2">
+              <div className="flex bg-dark-850 p-1 rounded-xl border border-slate-700/60">
+                {CITIES_LIST.map(c => (
+                  <button
+                    key={c.id}
+                    onClick={() => setPreviewCityId(c.id)}
+                    className={`px-3 py-1 text-xs font-bold rounded-lg transition-colors ${
+                      previewCityId === c.id
+                        ? 'bg-emerald-500 text-dark-950 shadow-sm'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {c.name}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                onClick={onStartPlanning}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-dark-950 font-bold text-xs shadow-glow-emerald transition-all whitespace-nowrap"
+              >
+                <span>Open Full Engine</span>
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* The Leaflet Map Window */}
+          <div className="relative w-full h-[460px] sm:h-[520px] rounded-2xl overflow-hidden border border-slate-700/80 shadow-2xl bg-dark-950">
+            <MapEngine
+              cityData={cityData}
+              selectedStation={selectedStation}
+              onSelectStation={(stn) => setSelectedStation(stn)}
+              layers={{
+                showExisting: true,
+                showDemand: true,
+                showGaps: true,
+                showCandidates: true,
+                showGrid: false,
+                showRadius: true
+              }}
+              height="100%"
+            />
+
+            {/* Floating Quick Stats on Map */}
+            <div className="absolute top-4 left-4 z-[400] bg-dark-900/90 backdrop-blur-md border border-slate-700/70 rounded-xl p-2.5 shadow-xl text-xs space-y-1">
+              <div className="flex items-center gap-2 text-cyan-300 font-bold">
+                <span>⚡ {cityData.existingStations?.length || 0} Operational Chargers</span>
+              </div>
+              <div className="text-[10px] text-slate-400">
+                <span>{cityData.candidateSites?.length || 0} High-Impact Candidate Sites Evaluated</span>
+              </div>
             </div>
           </div>
         </div>
