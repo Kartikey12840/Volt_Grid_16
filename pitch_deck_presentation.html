@@ -31,22 +31,37 @@
     .mono {
       font-family: 'JetBrains Mono', monospace;
     }
+    @page {
+      size: 16in 9in;
+      margin: 0;
+    }
     @media print {
-      body {
-        overflow: visible;
-        background: white !important;
-        color: #0f172a !important;
+      html, body {
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #0b0f19 !important;
+        color: #f8fafc !important;
+        overflow: visible !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
       }
       .slide {
         display: flex !important;
         opacity: 1 !important;
-        page-break-after: always;
-        height: 100vh;
-        padding: 2rem;
-        background: #0f172a !important;
-        color: white !important;
-        -webkit-print-color-adjust: exact;
-        print-color-adjust: exact;
+        page-break-after: always !important;
+        break-after: page !important;
+        height: 9in !important;
+        min-height: 9in !important;
+        max-height: 9in !important;
+        width: 16in !important;
+        min-width: 16in !important;
+        max-width: 16in !important;
+        padding: 3rem 4rem !important;
+        background: #0b0f19 !important;
+        color: #f8fafc !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+        box-sizing: border-box !important;
       }
       .no-print {
         display: none !important;
