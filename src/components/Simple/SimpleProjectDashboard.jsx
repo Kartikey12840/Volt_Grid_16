@@ -187,43 +187,58 @@ export default function SimpleProjectDashboard() {
   const mapInstanceRef = useRef(null);
   const baseTileLayerRef = useRef(null);
   const markersLayerRef = useRef(null);
+  const [mapReady, setMapReady] = useState(0);
 
   // Initialize Map
   useEffect(() => {
-    if (!mapContainerRef.current) return;
+    if (activeTab !== 'map' || !mapContainerRef.current) return;
 
-    if (!mapInstanceRef.current) {
-      if (mapContainerRef.current._leaflet_id) {
-        delete mapContainerRef.current._leaflet_id;
-      }
-
-      const map = L.map(mapContainerRef.current, {
-        center: cityData.center,
-        zoom: cityData.zoom,
-        zoomControl: true,
-        attributionControl: false
-      });
-
-      const provider = MAP_PROVIDERS[baseMap] || MAP_PROVIDERS.google_roadmap;
-      baseTileLayerRef.current = L.tileLayer(provider.url, provider.options).addTo(map);
-      markersLayerRef.current = L.layerGroup().addTo(map);
-
-      mapInstanceRef.current = map;
+    if (mapInstanceRef.current) {
+      try {
+        mapInstanceRef.current.remove();
+      } catch (e) {}
+      mapInstanceRef.current = null;
     }
+
+    if (mapContainerRef.current._leaflet_id) {
+      delete mapContainerRef.current._leaflet_id;
+    }
+
+    const map = L.map(mapContainerRef.current, {
+      center: cityData.center,
+      zoom: cityData.zoom,
+      zoomControl: true,
+      attributionControl: false
+    });
+
+    const provider = MAP_PROVIDERS[baseMap] || MAP_PROVIDERS.google_roadmap;
+    baseTileLayerRef.current = L.tileLayer(provider.url, provider.options).addTo(map);
+    markersLayerRef.current = L.layerGroup().addTo(map);
+
+    mapInstanceRef.current = map;
+    setMapReady(r => r + 1);
 
     const timer = setTimeout(() => {
       if (mapInstanceRef.current) mapInstanceRef.current.invalidateSize();
-    }, 200);
+    }, 150);
 
-    return () => clearTimeout(timer);
-  }, [activeTab]);
+    return () => {
+      clearTimeout(timer);
+      if (mapInstanceRef.current) {
+        try {
+          mapInstanceRef.current.remove();
+        } catch (e) {}
+        mapInstanceRef.current = null;
+      }
+    };
+  }, [activeTab, cityData]);
 
   // Update base tiles on baseMap change
   useEffect(() => {
     if (!mapInstanceRef.current || !baseTileLayerRef.current) return;
     const provider = MAP_PROVIDERS[baseMap] || MAP_PROVIDERS.google_roadmap;
     baseTileLayerRef.current.setUrl(provider.url);
-  }, [baseMap]);
+  }, [baseMap, mapReady]);
 
   // Update center on city change
   useEffect(() => {
@@ -309,7 +324,7 @@ export default function SimpleProjectDashboard() {
       }
     });
 
-  }, [cityData, optimizationResult, selectedCandidate, selectedStationId]);
+  }, [cityData, optimizationResult, selectedCandidate, selectedStationId, mapReady]);
 
   return (
     <div className="min-h-screen bg-[#f8fafc] text-slate-800 font-sans flex flex-col antialiased">
