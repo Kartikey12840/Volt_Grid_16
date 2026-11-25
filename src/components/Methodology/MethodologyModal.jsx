@@ -8,7 +8,7 @@ export default function MethodologyModal({ isOpen, onClose }) {
       isOpen={isOpen}
       onClose={onClose}
       title="Methodology & Algorithmic Foundation"
-      subtitle="How ChargeOpt AI evaluates and ranks EV charging station candidate sites"
+      subtitle="How the Geospatial & Grid Evaluation Engine evaluates and ranks EV charging station candidate sites"
       maxWidth="max-w-3xl"
     >
       <div className="space-y-4 text-xs text-slate-300">

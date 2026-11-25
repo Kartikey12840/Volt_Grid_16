@@ -19,9 +19,9 @@ export default function AIAssistantDrawer({
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
-      text: `Hello! I am **ChargeOpt AI Planning Assistant**.
+      text: `Hello! I am the **EV Infrastructure Planning Assistant**.
 
-I can explain why specific sites were selected in **${cityData.name}**, breakdown trade-offs between coverage vs utilization, and synthesize executive operator summaries using our deterministic MCLP-Greedy optimization engine.`
+I can explain why specific candidate sites were selected in **${cityData.name}**, breakdown trade-offs between coverage vs utilization, and synthesize technical summaries using our deterministic MCLP coverage model.`
     }
   ]);
   const [input, setInput] = useState('');
@@ -58,16 +58,16 @@ I can explain why specific sites were selected in **${cityData.name}**, breakdow
   return (
     <div className="fixed inset-y-0 right-0 z-50 w-full sm:w-[440px] bg-dark-900 border-l border-slate-700/80 shadow-2xl flex flex-col animate-slide-left">
       {/* Header */}
-      <div className="p-4 border-b border-slate-800 bg-dark-850/80 flex items-center justify-between">
+      <div className="p-4 border-b border-slate-800 bg-slate-900 flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-emerald-500 to-cyan-500 flex items-center justify-center shadow-glow-emerald">
-            <Sparkles className="w-4 h-4 text-dark-950 fill-dark-950" />
+          <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white">
+            <MessageSquare className="w-4 h-4" />
           </div>
           <div>
             <h3 className="text-sm font-bold text-slate-100 flex items-center gap-1.5">
-              ChargeOpt AI Assistant
+              Planning & Technical Assistant
             </h3>
-            <p className="text-[10px] text-emerald-400 font-mono">Context: {cityData.name} • Live Scenario Active</p>
+            <p className="text-[10px] text-slate-400 font-mono">Context: {cityData.name} • Active Scenario</p>
           </div>
         </div>
 
@@ -159,13 +159,13 @@ I can explain why specific sites were selected in **${cityData.name}**, breakdow
           <button
             type="submit"
             disabled={!input.trim() || isLoading}
-            className="p-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-dark-950 font-bold transition-all"
+            className="p-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white font-semibold transition-all shadow-sm"
           >
             <Send className="w-4 h-4" />
           </button>
         </form>
         <p className="text-[10px] text-slate-500 mt-1.5 text-center">
-          Powered by Gemini 1.5 & ChargeOpt Deterministic Engine • Modeled Estimates
+          Powered by Deterministic Geospatial Optimization & Gemini • Technical Estimates
         </p>
       </div>
     </div>

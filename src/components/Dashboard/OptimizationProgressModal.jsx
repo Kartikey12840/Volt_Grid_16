@@ -50,17 +50,17 @@ export default function OptimizationProgressModal({ isOpen, onComplete, cityData
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-dark-950/85 backdrop-blur-md animate-fade-in">
-      <div className="w-full max-w-md bg-dark-900 border border-emerald-500/40 rounded-2xl shadow-2xl p-6 relative overflow-hidden">
-        {/* Glow Header */}
-        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 via-cyan-500 to-emerald-400 animate-pulse" />
+      <div className="w-full max-w-md bg-dark-900 border border-slate-700 rounded-2xl shadow-2xl p-6 relative overflow-hidden">
+        {/* Header Bar */}
+        <div className="absolute top-0 left-0 right-0 h-1 bg-blue-600" />
         
         <div className="text-center mb-6">
-          <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center mx-auto mb-3 text-emerald-400 shadow-glow-emerald">
-            <Loader2 className="w-6 h-6 animate-spin text-emerald-400" />
+          <div className="w-12 h-12 rounded-2xl bg-slate-800 border border-slate-700 flex items-center justify-center mx-auto mb-3 text-blue-400 shadow-sm">
+            <Loader2 className="w-6 h-6 animate-spin text-blue-400" />
           </div>
-          <h3 className="text-base font-extrabold text-slate-100">ChargeOpt Optimization Engine</h3>
+          <h3 className="text-base font-extrabold text-slate-100">Station Optimization Engine</h3>
           <p className="text-xs text-slate-400 mt-1">
-            Computing optimal {stationCount} stations in <span className="text-emerald-300 font-semibold">{cityData.name}</span> ({objectiveName})
+            Computing optimal {stationCount} stations in <span className="text-blue-400 font-semibold">{cityData.name}</span> ({objectiveName})
           </p>
         </div>
 

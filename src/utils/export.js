@@ -42,11 +42,11 @@ export function downloadScenarioCSV(optimizationResult, cityData) {
   ]);
 
   const lines = [
-    `# ChargeOpt AI — Infrastructure Planning Report`,
+    `# Smart EV Infrastructure Planning Report`,
     `# City: ${cityData.name}`,
     `# Objective: ${optimizationResult.objectiveName}`,
     `# Baseline Coverage: ${optimizationResult.metrics.before.coverage}% -> Projected: ${optimizationResult.metrics.after.coverage}% (+${optimizationResult.metrics.impact.coverageLift}%)`,
-    `# Modeled Estimates Only — OpenStreetMap & Geospatial Signals`,
+    `# Modeled Estimates — OpenStreetMap & Geospatial Signals`,
     headers.join(','),
     ...rows.map(r => r.join(','))
   ];
@@ -73,22 +73,22 @@ export function printScenarioReport(optimizationResult, cityData) {
     <!DOCTYPE html>
     <html>
       <head>
-        <title>ChargeOpt AI Planning Report — ${cityData.name}</title>
+        <title>EV Infrastructure Planning Report — ${cityData.name}</title>
         <style>
           body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #1e293b; padding: 40px; max-width: 900px; margin: 0 auto; line-height: 1.5; }
-          .header { border-bottom: 3px solid #059669; padding-bottom: 20px; margin-bottom: 24px; display: flex; justify-content: space-between; align-items: center; }
+          .header { border-bottom: 3px solid #2563eb; padding-bottom: 20px; margin-bottom: 24px; display: flex; justify-content: space-between; align-items: center; }
           .title { font-size: 26px; font-weight: 800; color: #0f172a; margin: 0; }
           .subtitle { color: #64748b; font-size: 14px; margin-top: 4px; }
-          .badge { background: #d1fae5; color: #065f46; padding: 4px 10px; border-radius: 9999px; font-size: 12px; font-weight: 700; }
+          .badge { background: #dbeafe; color: #1e40af; padding: 4px 10px; border-radius: 9999px; font-size: 12px; font-weight: 700; }
           .metrics-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin: 24px 0; }
           .metric-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; text-align: center; }
           .metric-val { font-size: 24px; font-weight: 800; color: #0f172a; }
-          .metric-lift { color: #059669; font-weight: 700; font-size: 14px; }
+          .metric-lift { color: #2563eb; font-weight: 700; font-size: 14px; }
           .metric-label { font-size: 12px; color: #64748b; text-transform: uppercase; margin-top: 4px; }
           table { width: 100%; border-collapse: collapse; margin-top: 24px; font-size: 13px; }
           th { background: #f1f5f9; text-align: left; padding: 10px; border-bottom: 2px solid #cbd5e1; font-weight: 700; }
           td { padding: 10px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
-          .score-pill { display: inline-block; background: #ecfdf5; color: #047857; font-weight: 700; padding: 2px 8px; border-radius: 4px; }
+          .score-pill { display: inline-block; background: #eff6ff; color: #1d4ed8; font-weight: 700; padding: 2px 8px; border-radius: 4px; }
           .disclaimer { margin-top: 40px; padding: 16px; background: #fffbeb; border-left: 4px solid #f59e0b; font-size: 12px; color: #92400e; }
           @media print { body { padding: 0; } button { display: none; } }
         </style>
@@ -96,7 +96,7 @@ export function printScenarioReport(optimizationResult, cityData) {
       <body>
         <div class="header">
           <div>
-            <div class="title">⚡ CHARGEOPT AI — EV Infrastructure Deployment Plan</div>
+            <div class="title">⚡ SMART EV INFRASTRUCTURE — Deployment Plan</div>
             <div class="subtitle">Generated for City of <strong>${cityData.name}</strong> • Objective: <strong>${optimizationResult.objectiveName}</strong></div>
           </div>
           <div>
@@ -159,7 +159,7 @@ export function printScenarioReport(optimizationResult, cityData) {
         </table>
 
         <div class="disclaimer">
-          <strong>Methodology & Data Disclaimer:</strong> All scores, utilization figures, and coverage gains are generated via ChargeOpt AI's deterministic Demand-Weighted Greedy Coverage Optimization (MCLP-inspired model). Demographics and points of interest are sourced from OpenStreetMap and regional mobility patterns. These are decision-support modeled estimates and should be complemented by local site utility surveys.
+          <strong>Methodology & Data Disclaimer:</strong> All scores, utilization figures, and coverage gains are calculated via deterministic Demand-Weighted Coverage Optimization (MCLP model). Demographics and points of interest are sourced from OpenStreetMap and regional mobility patterns. These are decision-support modeled estimates and should be complemented by local site utility surveys.
         </div>
 
         <script>

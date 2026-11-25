@@ -102,28 +102,28 @@ export default function WhatIfSimulator({
         </div>
 
         {/* WITH NEW CHARGERS (AFTER) */}
-        <div className="bg-emerald-950/40 p-3.5 rounded-xl border border-emerald-500/50 text-xs shadow-glow-emerald">
-          <div className="text-emerald-400 text-[10px] uppercase font-bold tracking-wider mb-2 flex items-center justify-between">
+        <div className="bg-slate-800/60 p-3.5 rounded-xl border border-slate-700 text-xs">
+          <div className="text-blue-400 text-[10px] uppercase font-bold tracking-wider mb-2 flex items-center justify-between">
             <span className="flex items-center gap-1">
-              <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
+              <TrendingUp className="w-3.5 h-3.5 text-blue-400" />
               <span>Projected Network</span>
             </span>
-            <span className="text-[10px] bg-emerald-500 text-dark-950 font-bold px-1.5 py-0.2 rounded font-mono">
+            <span className="text-[10px] bg-blue-600 text-white font-bold px-1.5 py-0.5 rounded font-mono">
               +{simResult.coverageLift}%
             </span>
           </div>
           <div className="space-y-2">
             <div>
-              <span className="text-emerald-300 text-[10px] block">New Coverage</span>
-              <strong className="text-emerald-400 font-mono text-base">{simResult.projectedCoverage}%</strong>
+              <span className="text-slate-400 text-[10px] block">New Coverage</span>
+              <strong className="text-blue-400 font-mono text-base">{simResult.projectedCoverage}%</strong>
             </div>
             <div>
-              <span className="text-emerald-300 text-[10px] block">New Demand Served</span>
-              <strong className="text-emerald-400 font-mono text-base">{simResult.projectedDemandServed}%</strong>
+              <span className="text-slate-400 text-[10px] block">New Demand Served</span>
+              <strong className="text-blue-400 font-mono text-base">{simResult.projectedDemandServed}%</strong>
             </div>
             <div>
-              <span className="text-emerald-300 text-[10px] block">Est. Daily Sessions</span>
-              <strong className="text-emerald-400 font-mono text-base">~{simResult.sessions} / day</strong>
+              <span className="text-slate-400 text-[10px] block">Est. Daily Sessions</span>
+              <strong className="text-blue-400 font-mono text-base">~{simResult.sessions} / day</strong>
             </div>
           </div>
         </div>
@@ -170,9 +170,9 @@ export default function WhatIfSimulator({
         <button
           type="button"
           onClick={() => onApplySimulation(selectedIds)}
-          className="py-2.5 px-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-dark-950 font-extrabold text-xs transition-all shadow-glow-cyan flex items-center justify-center gap-1.5"
+          className="py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs transition-all shadow-sm flex items-center justify-center gap-1.5"
         >
-          <Play className="w-3.5 h-3.5 fill-dark-950" />
+          <Play className="w-3.5 h-3.5 fill-white" />
           <span>Apply to Map</span>
         </button>
 

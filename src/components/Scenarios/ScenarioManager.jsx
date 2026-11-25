@@ -92,7 +92,7 @@ export default function ScenarioManager({
 
         <button
           onClick={onOpenPlanning}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-dark-950 font-extrabold text-xs shadow-glow-emerald transition-all"
+          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-sm transition-all"
         >
           <Plus className="w-4 h-4" />
           <span>Create New Scenario</span>

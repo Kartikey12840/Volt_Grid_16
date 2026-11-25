@@ -58,7 +58,7 @@ export default function PersonalDashboard({
       {/* 1. Header Profile Banner */}
       <div className="bg-gradient-to-r from-dark-900 via-dark-850 to-dark-900 border border-slate-800 rounded-3xl p-6 shadow-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
         <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-emerald-500 to-cyan-500 p-0.5 shadow-glow-emerald flex-shrink-0">
+          <div className="w-16 h-16 rounded-2xl bg-slate-800 border border-slate-700 p-0.5 flex-shrink-0">
             <div className="w-full h-full bg-dark-950 rounded-[14px] flex items-center justify-center text-2xl font-bold">
               {currentUser?.avatar || '🧭'}
             </div>
@@ -81,7 +81,7 @@ export default function PersonalDashboard({
         <div className="flex items-center gap-3">
           <button
             onClick={onOpenPlanning}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-dark-950 font-extrabold text-xs shadow-glow-emerald transition-all"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-sm transition-all"
           >
             <Sliders className="w-4 h-4" />
             <span>Open Map Planning Engine</span>
@@ -176,7 +176,7 @@ export default function PersonalDashboard({
               </p>
               <button
                 onClick={onOpenPlanning}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-dark-950 font-bold text-xs shadow-glow-emerald"
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-sm transition-all"
               >
                 Run First Scenario
               </button>

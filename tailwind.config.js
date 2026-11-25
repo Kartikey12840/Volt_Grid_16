@@ -9,33 +9,33 @@ export default {
     extend: {
       colors: {
         brand: {
-          50: '#ecfdf5',
-          100: '#d1fae5',
-          200: '#a7f3d0',
-          300: '#6ee7b7',
-          400: '#34d399',
-          500: '#10b981',
-          600: '#059669',
-          700: '#047857',
-          800: '#065f46',
-          900: '#064e3b',
-          950: '#022c22',
+          50: '#f0fdf4',
+          100: '#dcfce7',
+          200: '#bbf7d0',
+          300: '#86efac',
+          400: '#4ade80',
+          500: '#22c55e',
+          600: '#16a34a',
+          700: '#15803d',
+          800: '#166534',
+          900: '#14532d',
+          950: '#052e16',
         },
         dark: {
-          950: '#06090e',
-          900: '#0b111b',
-          850: '#101927',
-          800: '#162234',
-          750: '#1e2d44',
-          700: '#273a56',
-          600: '#3b5175',
+          950: '#0b0f17', // Plain matte charcoal
+          900: '#111827', // Crisp slate-900
+          850: '#162032', // Clean solid card background
+          800: '#1f293d',
+          750: '#28354d',
+          700: '#334155', // Standard subtle border
+          600: '#475569',
         },
         electric: {
-          cyan: '#06b6d4',
-          emerald: '#10b981',
-          amber: '#f59e0b',
-          violet: '#8b5cf6',
-          rose: '#f43f5e'
+          cyan: '#0284c7', // Professional sky blue
+          emerald: '#16a34a', // Standard forest green
+          amber: '#d97706', // Plain amber
+          violet: '#7c3aed', // Plain violet
+          rose: '#e11d48'
         }
       },
       fontFamily: {
@@ -43,10 +43,12 @@ export default {
         mono: ['JetBrains Mono', 'Fira Code', 'monospace']
       },
       boxShadow: {
-        'glow-emerald': '0 0 25px -4px rgba(16, 185, 129, 0.45)',
-        'glow-cyan': '0 0 25px -4px rgba(6, 182, 212, 0.45)',
-        'glow-amber': '0 0 25px -4px rgba(245, 158, 11, 0.45)',
-        'card-dark': '0 4px 20px -2px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.06)',
+        'glow-emerald': '0 2px 8px rgba(0, 0, 0, 0.3)',
+        'glow-cyan': '0 2px 8px rgba(0, 0, 0, 0.3)',
+        'glow-amber': '0 2px 8px rgba(0, 0, 0, 0.3)',
+        'glow-purple': '0 2px 8px rgba(0, 0, 0, 0.3)',
+        'glow-rose': '0 2px 8px rgba(0, 0, 0, 0.3)',
+        'card-dark': '0 1px 3px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.05)',
       }
     },
   },

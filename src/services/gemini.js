@@ -13,7 +13,7 @@ export async function askPlanningAssistant({ prompt, candidate, optimizationResu
 
   try {
     const systemContext = `
-You are the ChargeOpt AI Planning Assistant for EV Infrastructure Placement.
+You are the Technical Planning Assistant for EV Infrastructure Placement.
 You assist city planners, state EV agencies, and charging network operators.
 Always base your response STRICTLY on the actual calculated data provided below.
 NEVER invent metrics. Clearly explain tradeoffs between Demand, Coverage Gap, Grid Headroom, and Utilization.
@@ -109,5 +109,5 @@ function getFallbackResponse({ prompt, candidate, optimizationResult, cityData }
     return generateScenarioSummary(optimizationResult, cityData);
   }
 
-  return `ChargeOpt AI evaluated **${cityData.name}** across population density, existing charging coverage gaps, road accessibility, and grid capacity. Run an optimization scenario to see tailored infrastructure recommendations.`;
+  return `The optimization engine evaluated **${cityData.name}** across population density, existing charging coverage gaps, road accessibility, and grid capacity. Run an optimization scenario to see tailored infrastructure recommendations.`;
 }

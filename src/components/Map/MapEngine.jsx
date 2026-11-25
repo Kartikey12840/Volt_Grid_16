@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { MAP_PROVIDERS, getGoogleMapsUrl } from '../../data/mapProviders.js';
 
 // Fix Leaflet default icon issues in bundlers
 delete L.Icon.Default.prototype._getIconUrl;
@@ -25,12 +26,15 @@ export default function MapEngine({
     showGrid: false,
     showRadius: true,
   },
+  baseMap = 'google_roadmap',
+  onBaseMapChange,
   customSelectedIds = [],
   interactive = true,
   height = '100%'
 }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
+  const baseTileLayerRef = useRef(null);
   const stationMarkersRef = useRef({});
   const candidateMarkersRef = useRef({});
   const layerGroupsRef = useRef({
@@ -60,12 +64,9 @@ export default function MapEngine({
         touchZoom: interactive
       });
 
-      // Sleek high-contrast CartoDB Dark Matter tile layer
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-        attribution: '&copy; <a href="https://carto.com/">CARTO</a> &copy; <a href="https://www.openstreetmap.org/">OpenStreetMap</a>',
-        subdomains: 'abcd',
-        maxZoom: 19
-      }).addTo(map);
+      // Initialize base tile layer from map provider config
+      const initialProvider = MAP_PROVIDERS[baseMap] || MAP_PROVIDERS.dark;
+      baseTileLayerRef.current = L.tileLayer(initialProvider.url, initialProvider.options).addTo(map);
 
       if (interactive) {
         L.control.zoom({ position: 'bottomright' }).addTo(map);
@@ -82,11 +83,12 @@ export default function MapEngine({
       mapInstanceRef.current = map;
 
       // Handle Resize smoothly
-      setTimeout(() => {
+      const timer = setInterval(() => {
         if (mapInstanceRef.current) {
           mapInstanceRef.current.invalidateSize();
         }
-      }, 250);
+      }, 400);
+      setTimeout(() => clearInterval(timer), 2400);
     }
 
     // Fly to city center on city switch
@@ -117,7 +119,21 @@ export default function MapEngine({
     };
   }, [cityData.id, interactive]);
 
-  // 2. Pan/zoom to selected candidate
+  // 2. Dynamic Base Map Switching (CartoDB Dark Matter vs Google Maps Roadmap / Satellite / Traffic)
+  useEffect(() => {
+    if (!mapInstanceRef.current) return;
+    const map = mapInstanceRef.current;
+    const selectedProvider = MAP_PROVIDERS[baseMap] || MAP_PROVIDERS.dark;
+
+    if (baseTileLayerRef.current) {
+      map.removeLayer(baseTileLayerRef.current);
+    }
+
+    baseTileLayerRef.current = L.tileLayer(selectedProvider.url, selectedProvider.options).addTo(map);
+    baseTileLayerRef.current.bringToBack();
+  }, [baseMap]);
+
+  // 3. Pan/zoom to selected candidate
   useEffect(() => {
     if (!mapInstanceRef.current || !selectedCandidate) return;
     mapInstanceRef.current.flyTo([selectedCandidate.lat, selectedCandidate.lng], 14, {
@@ -132,7 +148,7 @@ export default function MapEngine({
     }
   }, [selectedCandidate?.id]);
 
-  // 3. Pan/zoom to selected existing station
+  // 4. Pan/zoom to selected existing station
   useEffect(() => {
     if (!mapInstanceRef.current || !selectedStation) return;
     mapInstanceRef.current.flyTo([selectedStation.lat, selectedStation.lng], 15, {
@@ -147,7 +163,7 @@ export default function MapEngine({
     }
   }, [selectedStation?.id]);
 
-  // 4. Render Layers whenever data, optimization result, or layers toggle changes
+  // 5. Render Layers whenever data, optimization result, or layers toggle changes
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
@@ -173,9 +189,9 @@ export default function MapEngine({
         const polygon = L.polygon(zone.polygon, {
           color: fillColor,
           weight: 1.5,
-          opacity: 0.8,
+          opacity: 0.85,
           fillColor: fillColor,
-          fillOpacity: 0.22,
+          fillOpacity: 0.24,
           dashArray: zone.initially_covered ? null : '4, 4'
         });
 
@@ -202,7 +218,7 @@ export default function MapEngine({
             weight: 2,
             dashArray: '6, 8',
             fillColor: '#f59e0b',
-            fillOpacity: 0.12
+            fillOpacity: 0.14
           });
 
           circle.bindTooltip(`
@@ -230,7 +246,7 @@ export default function MapEngine({
           <div class="relative flex items-center justify-center cursor-pointer hover:scale-125 transition-transform">
             ${pulseEffect}
             <div class="flex items-center justify-center w-7 h-7 rounded-full ${
-              isSelected ? 'bg-cyan-500 text-dark-950 ring-2 ring-cyan-300 shadow-glow-cyan' : 'bg-cyan-950 border border-cyan-400 text-cyan-300 shadow-md'
+              isSelected ? 'bg-blue-600 text-white ring-2 ring-blue-300 shadow-md' : 'bg-[#162032] border border-blue-400 text-blue-400 shadow-sm'
             }">
               <span class="text-xs font-bold">⚡</span>
             </div>
@@ -253,8 +269,10 @@ export default function MapEngine({
           }
         });
         
+        const gmapsLink = getGoogleMapsUrl(stn.lat, stn.lng, `${stn.name} EV Charging`);
+
         marker.bindPopup(`
-          <div class="p-3 font-sans text-xs min-w-[220px]">
+          <div class="p-3 font-sans text-xs min-w-[240px]">
             <div class="flex items-center justify-between gap-2 mb-1.5">
               <span class="text-[10px] uppercase font-bold text-cyan-400 bg-cyan-950/90 px-2 py-0.5 rounded border border-cyan-800">
                 ${stn.operator}
@@ -272,6 +290,9 @@ export default function MapEngine({
             <div class="text-[10px] text-slate-400 mt-2 bg-dark-950/60 p-1.5 rounded border border-slate-800">
               ${stn.charger_type}
             </div>
+            <a href="${gmapsLink}" target="_blank" rel="noreferrer" class="mt-2.5 flex items-center justify-center gap-1.5 w-full py-1.5 px-2 bg-slate-800 hover:bg-slate-700 text-cyan-300 rounded-lg font-medium text-[11px] transition-colors border border-cyan-800/60">
+              <span>🗺️ Open in Google Maps ↗</span>
+            </a>
           </div>
         `);
 
@@ -285,7 +306,7 @@ export default function MapEngine({
       cityData.gridSubstations.forEach(sub => {
         const iconHtml = `
           <div class="flex items-center justify-center w-6 h-6 rounded bg-purple-950 border border-purple-400 text-purple-200 shadow text-[10px] font-bold">
-            ⚙
+            ⚙️
           </div>
         `;
         const icon = L.divIcon({
@@ -321,17 +342,17 @@ export default function MapEngine({
         const displayRank = rankIndex !== undefined && rankIndex !== -1 ? rankIndex + 1 : cand.rank;
 
         // Visual treatment
-        const size = isSelected ? 36 : isRecommended ? 32 : 26;
-        const bgColor = isRecommended ? 'bg-emerald-500 text-dark-950 font-extrabold' : 'bg-dark-800 text-slate-200 border border-slate-600';
-        const shadowClass = isRecommended ? 'shadow-glow-emerald ring-2 ring-emerald-300' : 'shadow-md';
-        const pulseEffect = (isSelected || (isRecommended && displayRank === 1)) ? `
-          <div class="absolute inset-0 -m-2 rounded-full border-2 border-emerald-400 animate-pulse-ring pointer-events-none"></div>
+        const size = isSelected ? 34 : isRecommended ? 30 : 26;
+        const bgColor = isRecommended ? 'bg-blue-600 text-white font-bold' : 'bg-slate-800 text-slate-200 border border-slate-600';
+        const shadowClass = 'shadow-sm';
+        const pulseEffect = isSelected ? `
+          <div class="absolute inset-0 -m-1.5 rounded-lg border-2 border-blue-400 pointer-events-none"></div>
         ` : '';
 
         const iconHtml = `
-          <div class="relative flex items-center justify-center cursor-pointer transition-all hover:scale-115">
+          <div class="relative flex items-center justify-center cursor-pointer transition-transform hover:scale-110">
             ${pulseEffect}
-            <div class="w-[${size}px] h-[${size}px] rounded-lg ${bgColor} ${shadowClass} flex items-center justify-center text-xs font-mono font-bold">
+            <div class="w-[${size}px] h-[${size}px] rounded-md ${bgColor} ${shadowClass} flex items-center justify-center text-xs font-mono font-bold">
               ${isRecommended ? `#${displayRank}` : cand.composite_score}
             </div>
           </div>
@@ -355,10 +376,10 @@ export default function MapEngine({
         marker.bindTooltip(`
           <div class="p-1 font-sans text-xs">
             <div class="flex items-center gap-2 mb-1">
-              <span class="font-mono font-bold text-emerald-400 bg-emerald-950 px-1.5 py-0.2 rounded border border-emerald-800">
+              <span class="font-mono font-bold text-slate-200 bg-slate-800 px-1.5 py-0.2 rounded border border-slate-700">
                 Score ${cand.composite_score}/100
               </span>
-              ${isRecommended ? '<span class="text-xs text-emerald-300 font-bold">RECOMMENDED</span>' : ''}
+              ${isRecommended ? '<span class="text-xs text-blue-400 font-bold">SELECTED</span>' : ''}
             </div>
             <strong class="text-slate-100">${cand.name}</strong><br/>
             <span class="text-slate-400">Demand: ${cand.demand_score} • Gap: ${cand.coverage_gap_score} • Lift: +${cand.estimated_coverage_lift}%</span>
@@ -370,14 +391,14 @@ export default function MapEngine({
 
         // F. Render 2.5km Coverage Radius if recommended or selected or radius toggled
         if (layers.showRadius || isRecommended || isSelected) {
-          const circleColor = isRecommended ? '#10b981' : '#06b6d4';
+          const circleColor = isRecommended ? '#2563eb' : '#64748b';
           const radiusCircle = L.circle([cand.lat, cand.lng], {
             radius: 2500,
             color: circleColor,
-            weight: isSelected ? 2.5 : 1.5,
+            weight: isSelected ? 2 : 1.5,
             dashArray: isRecommended ? null : '4, 6',
             fillColor: circleColor,
-            fillOpacity: isSelected ? 0.18 : 0.08
+            fillOpacity: isSelected ? 0.15 : 0.06
           });
 
           radiusCircle.addTo(radius);
@@ -388,8 +409,70 @@ export default function MapEngine({
   }, [cityData, selectedCandidate, selectedStation, optimizationResult, layers, customSelectedIds]);
 
   return (
-    <div className="relative w-full h-full bg-dark-950" style={{ height }}>
-      <div ref={mapContainerRef} className="w-full h-full" />
+    <div className="relative w-full h-full min-h-[450px] lg:min-h-0 bg-dark-950 overflow-hidden">
+      <div 
+        ref={mapContainerRef} 
+        id="leaflet-map-canvas"
+        className="w-full h-full absolute inset-0 z-0" 
+        style={{ width: '100%', height: '100%', minHeight: '100%' }} 
+      />
+
+      {/* Floating Quick Base Map Switcher (Top-Right) */}
+      {interactive && onBaseMapChange && (
+        <div className="absolute top-4 right-4 z-[400] flex items-center bg-[#111827] border border-slate-700 rounded-lg p-0.5 shadow-md text-[11px]">
+          <button
+            type="button"
+            onClick={() => onBaseMapChange('google_roadmap')}
+            title="Google Maps Standard Roadmap"
+            className={`px-2 py-1 rounded-md font-medium transition-colors flex items-center gap-1 ${
+              baseMap === 'google_roadmap'
+                ? 'bg-blue-600 text-white font-semibold shadow-sm'
+                : 'text-slate-300 hover:text-white hover:bg-slate-800'
+            }`}
+          >
+            <span>Road</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onBaseMapChange('google_hybrid')}
+            title="Google Maps Satellite"
+            className={`px-2 py-1 rounded-md font-medium transition-colors flex items-center gap-1 ${
+              baseMap === 'google_hybrid'
+                ? 'bg-blue-600 text-white font-semibold shadow-sm'
+                : 'text-slate-300 hover:text-white hover:bg-slate-800'
+            }`}
+          >
+            <span>Satellite</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onBaseMapChange('google_traffic')}
+            title="Google Maps Live Traffic"
+            className={`px-2 py-1 rounded-md font-medium transition-colors flex items-center gap-1 hidden sm:flex ${
+              baseMap === 'google_traffic'
+                ? 'bg-rose-600 text-white font-semibold shadow-sm'
+                : 'text-slate-300 hover:text-white hover:bg-slate-800'
+            }`}
+          >
+            <span>Traffic</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onBaseMapChange('dark')}
+            title="Dark Gray Canvas"
+            className={`px-2 py-1 rounded-md font-medium transition-colors flex items-center gap-1 ${
+              baseMap === 'dark'
+                ? 'bg-blue-600 text-white font-semibold shadow-sm'
+                : 'text-slate-300 hover:text-white hover:bg-slate-800'
+            }`}
+          >
+            <span>Dark</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

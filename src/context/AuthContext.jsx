@@ -40,7 +40,7 @@ const SEEDED_USERS = [
 ];
 
 const SEEDED_LOGS = [
-  { id: 'log-1', userId: 'usr-admin-1', userName: 'System Administrator', action: 'SYSTEM_BOOT', details: 'Initialized ChargeOpt AI geospatial engine for Bengaluru & Mumbai', timestamp: '2026-09-01 10:00:12' },
+  { id: 'log-1', userId: 'usr-admin-1', userName: 'System Administrator', action: 'SYSTEM_BOOT', details: 'Initialized Smart EV geospatial planning engine for Bengaluru & Mumbai', timestamp: '2026-09-01 10:00:12' },
   { id: 'log-2', userId: 'usr-planner-1', userName: 'Karthik Patel', action: 'OPTIMIZATION_RUN', details: 'Computed Maximum Coverage scenario for Bengaluru (3 stations, +13.4% lift)', timestamp: '2026-09-01 11:15:40' },
   { id: 'log-3', userId: 'usr-planner-1', userName: 'Karthik Patel', action: 'REPORT_EXPORT', details: 'Exported PDF planning roadmap for Marathahalli Junction hub', timestamp: '2026-09-01 11:22:05' },
   { id: 'log-4', userId: 'usr-analyst-2', userName: 'Priya Sharma', action: 'SCENARIO_SIMULATE', details: 'Simulated 5-station fleet corridor in Mumbai (Goregaon Link Rd)', timestamp: '2026-09-01 14:40:18' }

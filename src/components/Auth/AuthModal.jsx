@@ -79,7 +79,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="ChargeOpt Authentication & Workspaces"
+      title="EV Platform Authentication & Workspaces"
       subtitle="Sign in to save personal scenarios or access the Administrator Console"
       maxWidth="max-w-md"
     >
@@ -137,10 +137,10 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
             type="button"
             disabled={isLoading}
             onClick={() => handleQuickLogin('admin')}
-            className="w-full p-3.5 rounded-xl bg-gradient-to-r from-purple-950/60 to-dark-850 border border-purple-500/50 hover:border-purple-400 text-left transition-all group flex items-center justify-between"
+            className="w-full p-3.5 rounded-xl bg-slate-800/90 border border-slate-700 hover:border-slate-600 text-left transition-all group flex items-center justify-between"
           >
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-purple-500/20 border border-purple-500/40 flex items-center justify-center text-purple-300 font-bold">
+              <div className="w-9 h-9 rounded-xl bg-slate-700 border border-slate-600 flex items-center justify-center text-slate-200 font-bold">
                 ⚡
               </div>
               <div>
@@ -153,7 +153,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
                 </p>
               </div>
             </div>
-            <ArrowRight className="w-4 h-4 text-purple-400 group-hover:translate-x-1 transition-transform" />
+            <ArrowRight className="w-4 h-4 text-slate-400 group-hover:translate-x-1 transition-transform" />
           </button>
 
           {/* Quick City Planner Login */}
@@ -161,10 +161,10 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
             type="button"
             disabled={isLoading}
             onClick={() => handleQuickLogin('user')}
-            className="w-full p-3.5 rounded-xl bg-gradient-to-r from-emerald-950/60 to-dark-850 border border-emerald-500/50 hover:border-emerald-400 text-left transition-all group flex items-center justify-between"
+            className="w-full p-3.5 rounded-xl bg-slate-800/90 border border-slate-700 hover:border-slate-600 text-left transition-all group flex items-center justify-between"
           >
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-300 font-bold">
+              <div className="w-9 h-9 rounded-xl bg-slate-700 border border-slate-600 flex items-center justify-center text-slate-200 font-bold">
                 🧭
               </div>
               <div>
@@ -177,7 +177,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
                 </p>
               </div>
             </div>
-            <ArrowRight className="w-4 h-4 text-emerald-400 group-hover:translate-x-1 transition-transform" />
+            <ArrowRight className="w-4 h-4 text-slate-400 group-hover:translate-x-1 transition-transform" />
           </button>
         </div>
       )}
@@ -216,7 +216,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-dark-950 font-extrabold text-xs shadow-glow-emerald transition-all mt-2"
+            className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-sm transition-all mt-2"
           >
             {isLoading ? 'Authenticating...' : 'Sign In to Workspace'}
           </button>
@@ -297,7 +297,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-dark-950 font-extrabold text-xs shadow-glow-emerald transition-all mt-2"
+            className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-sm transition-all mt-2"
           >
             {isLoading ? 'Registering...' : 'Create Planning Account'}
           </button>

@@ -41,7 +41,7 @@ export function generateScenarioSummary(optimizationResult, cityData) {
   const siteNames = selectedCandidates.map(c => c.name).join(', ');
 
   return `### Executive Scenario Summary (${cityData.name})
-Under the **${objectiveName}** objective, ChargeOpt AI selected **${stationCount} optimal station locations**: ${siteNames}.
+Under the **${objectiveName}** objective, the system selected **${stationCount} optimal station locations**: ${siteNames}.
 
 **Key Infrastructure Impacts:**
 - **Projected Network Coverage:** Increases from **${metrics.before.coverage}%** to **${metrics.after.coverage}%** (**+${metrics.impact.coverageLift}% lift**).

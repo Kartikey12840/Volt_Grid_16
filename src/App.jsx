@@ -9,13 +9,15 @@ import AdminDashboard from './components/Admin/AdminDashboard.jsx';
 import AuthModal from './components/Auth/AuthModal.jsx';
 import ExportReportModal from './components/Reports/ExportReportModal.jsx';
 import MethodologyModal from './components/Methodology/MethodologyModal.jsx';
+import StationHardwareSimulator from './components/Hardware/StationHardwareSimulator.jsx';
+import SimpleProjectDashboard from './components/Simple/SimpleProjectDashboard.jsx';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { getCityData, CITIES_MAP } from './data/cities.js';
 import { runOptimization } from './utils/optimizer.js';
 
 function MainLayout() {
   const { currentUser, isAuthenticated, isAdmin } = useAuth();
-  const [activeView, setActiveView] = useState('landing'); // 'landing' | 'planning' | 'analytics' | 'scenarios' | 'user_dashboard' | 'admin_console'
+  const [activeView, setActiveView] = useState('simple'); // 'simple' | 'planning' | 'landing' | 'analytics' | 'scenarios' | 'user_dashboard' | 'admin_console'
   const [currentCityId, setCurrentCityId] = useState('bengaluru');
   const [selectedCandidate, setSelectedCandidate] = useState(null);
   const [optimizationResult, setOptimizationResult] = useState(null);
@@ -26,8 +28,15 @@ function MainLayout() {
   const [isMethodologyOpen, setIsMethodologyOpen] = useState(false);
   const [isAIOpen, setIsAIOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [isHardwareOpen, setIsHardwareOpen] = useState(false);
+  const [hardwareStation, setHardwareStation] = useState(null);
 
   const cityData = getCityData(currentCityId);
+
+  const handleOpenHardware = (station) => {
+    setHardwareStation(station || cityData?.existingStations?.[0] || null);
+    setIsHardwareOpen(true);
+  };
 
   // Initialize with benchmark optimization result
   useEffect(() => {
@@ -124,8 +133,16 @@ function MainLayout() {
     setActiveView(viewName);
   };
 
+  if (activeView === 'simple') {
+    return (
+      <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans">
+        <SimpleProjectDashboard />
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-dark-950 text-slate-100 flex flex-col font-sans">
+    <div className={`bg-dark-950 text-slate-100 flex flex-col font-sans ${activeView === 'planning' ? 'h-screen overflow-hidden' : 'min-h-screen'}`}>
       {/* Top Universal Navbar */}
       <Navbar
         activeView={activeView}
@@ -138,10 +155,11 @@ function MainLayout() {
         onOpenMethodology={() => setIsMethodologyOpen(true)}
         onToggleAI={() => setIsAIOpen(prev => !prev)}
         onOpenAuth={() => setIsAuthModalOpen(true)}
+        onOpenHardware={handleOpenHardware}
       />
 
       {/* Main View Router */}
-      <main className="flex-1 flex flex-col">
+      <main className={`flex-1 flex flex-col min-h-0 ${activeView === 'planning' ? 'h-[calc(100vh-64px)] overflow-hidden' : ''}`}>
         {activeView === 'landing' && (
           <LandingPage
             onStartPlanning={() => setActiveView('planning')}
@@ -159,6 +177,7 @@ function MainLayout() {
             onSaveScenario={handleSaveScenario}
             isAIOpen={isAIOpen}
             setIsAIOpen={setIsAIOpen}
+            onOpenHardware={handleOpenHardware}
           />
         )}
 
@@ -203,6 +222,12 @@ function MainLayout() {
       <MethodologyModal
         isOpen={isMethodologyOpen}
         onClose={() => setIsMethodologyOpen(false)}
+      />
+
+      <StationHardwareSimulator
+        isOpen={isHardwareOpen}
+        onClose={() => setIsHardwareOpen(false)}
+        station={hardwareStation || cityData?.existingStations?.[0]}
       />
 
       <AuthModal

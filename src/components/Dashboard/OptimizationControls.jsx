@@ -1,5 +1,5 @@
 import React from 'react';
-import { Zap, ShieldCheck, Flame, Compass, Play, Sparkles, Sliders } from 'lucide-react';
+import { Zap, ShieldCheck, Flame, Compass, Play, Sliders } from 'lucide-react';
 import { OBJECTIVES } from '../../data/types.js';
 
 export default function OptimizationControls({
@@ -16,37 +16,38 @@ export default function OptimizationControls({
 
   const getObjectiveIcon = (id) => {
     switch (id) {
-      case 'max_coverage': return <ShieldCheck className="w-4 h-4 text-emerald-400" />;
-      case 'max_utilization': return <Zap className="w-4 h-4 text-cyan-400" />;
-      case 'balanced': return <Compass className="w-4 h-4 text-amber-400" />;
-      case 'high_demand': return <Flame className="w-4 h-4 text-rose-400" />;
-      default: return <Sparkles className="w-4 h-4 text-emerald-400" />;
+      case 'max_coverage': return <ShieldCheck className="w-4 h-4 text-blue-400" />;
+      case 'max_utilization': return <Zap className="w-4 h-4 text-emerald-400" />;
+      case 'balanced': return <Compass className="w-4 h-4 text-slate-300" />;
+      case 'high_demand': return <Flame className="w-4 h-4 text-amber-400" />;
+      default: return <Compass className="w-4 h-4 text-blue-400" />;
     }
   };
 
   return (
-    <div className="bg-dark-900 border border-slate-800 rounded-2xl p-4 shadow-xl flex flex-col space-y-4">
+    <div className="bg-[#111827] border border-slate-800 rounded-xl p-4 shadow-sm flex flex-col space-y-4">
       {/* Header */}
-      <div className="flex items-center justify-between pb-3 border-b border-slate-800/80">
+      <div className="flex items-center justify-between pb-3 border-b border-slate-800">
         <div>
-          <span className="text-[11px] uppercase tracking-wider font-bold text-emerald-400">Step 1 — Configure</span>
+          <span className="text-[10px] uppercase tracking-wider font-bold text-slate-400">Configuration</span>
           <h2 className="text-sm font-bold text-slate-100 flex items-center gap-1.5 mt-0.5">
-            <Sliders className="w-4 h-4 text-emerald-400" />
-            Optimization Parameters
+            <Sliders className="w-4 h-4 text-blue-400" />
+            Planning Objectives & Targets
           </h2>
         </div>
         <button
+          type="button"
           onClick={onResetDemo}
-          className="text-[11px] text-slate-400 hover:text-emerald-400 transition-colors"
-          title="Reset back to Phase 2 default demo values"
+          className="text-[11px] text-slate-400 hover:text-slate-200 transition-colors"
+          title="Reset to default benchmark values"
         >
-          Reset Demo
+          Reset
         </button>
       </div>
 
       {/* Objective Cards */}
       <div className="space-y-2">
-        <label className="text-xs font-semibold text-slate-300">Planning Goal / Objective</label>
+        <label className="text-xs font-medium text-slate-300">Target Strategy</label>
         <div className="grid grid-cols-1 gap-2">
           {objectiveList.map((obj) => {
             const isSelected = objectiveId === obj.id;
@@ -55,19 +56,19 @@ export default function OptimizationControls({
                 key={obj.id}
                 type="button"
                 onClick={() => setObjectiveId(obj.id)}
-                className={`w-full p-2.5 rounded-xl text-left transition-all border ${
+                className={`w-full p-2.5 rounded-lg text-left transition-colors border ${
                   isSelected
-                    ? 'bg-emerald-950/40 border-emerald-500/80 shadow-glow-emerald ring-1 ring-emerald-500/40'
-                    : 'bg-dark-850/60 border-slate-800 hover:border-slate-700 hover:bg-dark-800/60'
+                    ? 'bg-[#162032] border-blue-500 shadow-sm'
+                    : 'bg-[#0d131f] border-slate-800 hover:border-slate-700 hover:bg-[#162032]'
                 }`}
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     {getObjectiveIcon(obj.id)}
-                    <span className="text-xs font-bold text-slate-100">{obj.name}</span>
+                    <span className="text-xs font-semibold text-slate-100">{obj.name}</span>
                   </div>
                   {isSelected && (
-                    <span className="text-[10px] font-bold text-emerald-400 bg-emerald-950 px-1.5 py-0.5 rounded border border-emerald-800">
+                    <span className="text-[10px] font-bold text-blue-400 bg-blue-950/80 px-2 py-0.5 rounded border border-blue-800">
                       ACTIVE
                     </span>
                   )}
@@ -80,10 +81,10 @@ export default function OptimizationControls({
       </div>
 
       {/* Stations to Add Selector */}
-      <div className="space-y-2 pt-2 border-t border-slate-800/60">
+      <div className="space-y-2 pt-2 border-t border-slate-800">
         <div className="flex items-center justify-between">
-          <label className="text-xs font-semibold text-slate-300">Stations to Add</label>
-          <span className="text-xs font-mono font-bold text-emerald-400 bg-dark-800 px-2 py-0.5 rounded border border-slate-700">
+          <label className="text-xs font-medium text-slate-300">Stations to Deploy</label>
+          <span className="text-xs font-mono font-bold text-slate-200 bg-slate-800 px-2 py-0.5 rounded border border-slate-700">
             {stationCount} {stationCount === 1 ? 'Station' : 'Stations'}
           </span>
         </div>
@@ -95,18 +96,18 @@ export default function OptimizationControls({
               key={count}
               type="button"
               onClick={() => setStationCount(count)}
-              className={`py-1.5 rounded-lg text-xs font-mono font-bold transition-all border ${
+              className={`py-1.5 rounded-md text-xs font-mono font-bold transition-colors border ${
                 stationCount === count
-                  ? 'bg-emerald-500 text-dark-950 border-emerald-400 shadow-md'
-                  : 'bg-dark-850 text-slate-300 border-slate-800 hover:bg-slate-800'
+                  ? 'bg-blue-600 text-white border-blue-500'
+                  : 'bg-[#0d131f] text-slate-300 border-slate-800 hover:bg-slate-800'
               }`}
             >
               {count}
             </button>
           ))}
         </div>
-        <p className="text-[10px] text-slate-500 italic">
-          MCLP-Greedy algorithm allocates stations sequentially to maximize marginal demand capture.
+        <p className="text-[10px] text-slate-400">
+          Sequentially maximizes marginal unserved demand capture while penalizing spatial overlap.
         </p>
       </div>
 
@@ -115,10 +116,10 @@ export default function OptimizationControls({
         type="button"
         disabled={isRunning}
         onClick={onRunOptimization}
-        className="w-full py-3 px-4 rounded-xl font-extrabold text-sm text-dark-950 bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-400 hover:opacity-95 shadow-glow-emerald active:scale-[0.98] transition-all flex items-center justify-center gap-2 uppercase tracking-wide cursor-pointer disabled:opacity-50"
+        className="w-full py-2.5 px-4 rounded-lg font-bold text-sm text-white bg-blue-600 hover:bg-blue-500 active:scale-[0.99] transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-sm"
       >
-        <Play className="w-4 h-4 fill-dark-950" />
-        <span>Run Optimization Engine</span>
+        <Play className="w-4 h-4 fill-white" />
+        <span>Calculate Optimal Stations</span>
       </button>
     </div>
   );

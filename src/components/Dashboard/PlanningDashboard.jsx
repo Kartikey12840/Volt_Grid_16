@@ -36,7 +36,8 @@ export default function PlanningDashboard({
   setSelectedCandidate,
   onSaveScenario,
   isAIOpen,
-  setIsAIOpen
+  setIsAIOpen,
+  onOpenHardware
 }) {
   // Navigation tabs inside right sidebar: 'recommendations' | 'stations' | 'details' | 'simulator'
   const [rightTab, setRightTab] = useState('recommendations');
@@ -51,6 +52,9 @@ export default function PlanningDashboard({
     showGrid: false,
     showRadius: true,
   });
+
+  // Base Map provider state (google_roadmap | google_hybrid | google_traffic | dark)
+  const [baseMap, setBaseMap] = useState('google_roadmap');
 
   // Optimization control states
   const [objectiveId, setObjectiveId] = useState('max_coverage');
@@ -149,9 +153,9 @@ export default function PlanningDashboard({
   };
 
   return (
-    <div className="relative flex-1 flex flex-col lg:flex-row h-[calc(100vh-64px)] overflow-hidden bg-dark-950">
+    <div className="relative flex-1 flex flex-col lg:flex-row h-full min-h-0 w-full overflow-hidden bg-dark-950">
       {/* 1. LEFT SIDEBAR: Controls & Map Layer Controls */}
-      <aside className="w-full lg:w-80 xl:w-96 p-3 lg:p-4 overflow-y-auto space-y-4 border-r border-slate-800 bg-dark-900/60 backdrop-blur-md flex-shrink-0 z-10">
+      <aside className="w-full lg:w-80 xl:w-96 p-3 lg:p-4 overflow-y-auto space-y-4 border-r border-slate-800 bg-dark-900/60 backdrop-blur-md flex-shrink-0 z-10 h-full">
         {/* Search Bar */}
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -200,11 +204,13 @@ export default function PlanningDashboard({
           layers={layers}
           onToggleLayer={handleToggleLayer}
           counts={counts}
+          baseMap={baseMap}
+          onBaseMapChange={setBaseMap}
         />
       </aside>
 
       {/* 2. CENTER: Interactive Geospatial Leaflet Map */}
-      <main className="flex-1 relative h-[500px] lg:h-full bg-dark-950">
+      <main className="flex-1 relative h-full w-full min-h-[450px] lg:min-h-0 bg-dark-950 overflow-hidden">
         <MapEngine
           cityData={cityData}
           selectedCandidate={selectedCandidate}
@@ -216,20 +222,22 @@ export default function PlanningDashboard({
           onSelectStation={handleStationClick}
           optimizationResult={optimizationResult}
           layers={layers}
+          baseMap={baseMap}
+          onBaseMapChange={setBaseMap}
           customSelectedIds={customSimSelectedIds}
         />
 
         {/* Map Header Overlay Pill */}
-        <div className="absolute top-4 left-4 z-[400] flex items-center gap-2 bg-dark-900/90 backdrop-blur-md border border-slate-700/70 rounded-xl px-3 py-1.5 shadow-xl text-xs text-slate-200">
-          <MapPin className="w-4 h-4 text-emerald-400" />
-          <span className="font-bold">{cityData.name}</span>
+        <div className="absolute top-4 left-4 z-[400] flex items-center gap-1.5 bg-dark-900/90 backdrop-blur-md border border-slate-700/70 rounded-xl px-2.5 py-1 shadow-xl text-xs text-slate-200">
+          <MapPin className="w-3.5 h-3.5 text-blue-400" />
+          <span className="font-bold text-xs">{cityData.name}</span>
           <span className="text-slate-500">•</span>
-          <span className="text-cyan-400 font-mono font-semibold flex items-center gap-1">
-            ⚡ {counts.existing} Existing
+          <span className="text-slate-300 font-mono text-[11px]">
+            ⚡ {counts.existing}
           </span>
           <span className="text-slate-500">•</span>
-          <span className="text-emerald-400 font-mono font-semibold">
-            {optimizationResult ? `${optimizationResult.selectedCandidates.length} Recommended` : `${counts.candidates} Candidates`}
+          <span className="text-blue-400 font-mono text-[11px]">
+            {optimizationResult ? `${optimizationResult.selectedCandidates.length} Rec` : `${counts.candidates} Cand`}
           </span>
         </div>
 
@@ -239,49 +247,49 @@ export default function PlanningDashboard({
         </div>
       </main>
 
-      {/* 3. RIGHT SIDEBAR: Multi-Tab Intelligence Panel */}
-      <aside className="w-full lg:w-96 xl:w-[420px] p-3 lg:p-4 overflow-y-auto border-l border-slate-800 bg-dark-900/80 backdrop-blur-md flex-shrink-0 z-10 space-y-3">
+      {/* 3. RIGHT SIDEBAR: Information & Controls Panel */}
+      <aside className="w-full lg:w-96 xl:w-[420px] p-3 lg:p-4 overflow-y-auto border-l border-slate-800 bg-[#111827] flex-shrink-0 z-10 space-y-3">
         {/* Right Tab Selector */}
-        <div className="flex items-center gap-1 bg-dark-950 p-1 rounded-xl border border-slate-800">
+        <div className="flex items-center gap-1 bg-[#0b0f17] p-1 rounded-lg border border-slate-800">
           <button
             onClick={() => setRightTab('recommendations')}
-            className={`flex-1 py-1.5 text-[11px] font-bold rounded-lg transition-all ${
+            className={`flex-1 py-1.5 text-[11px] font-semibold rounded-md transition-colors ${
               rightTab === 'recommendations'
-                ? 'bg-emerald-500 text-dark-950 shadow-sm'
+                ? 'bg-slate-800 text-white border border-slate-700 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            Ranked
+            Candidates
           </button>
           <button
             onClick={() => setRightTab('stations')}
-            className={`flex-1 py-1.5 text-[11px] font-bold rounded-lg transition-all ${
+            className={`flex-1 py-1.5 text-[11px] font-semibold rounded-md transition-colors ${
               rightTab === 'stations'
-                ? 'bg-cyan-500 text-dark-950 shadow-sm'
+                ? 'bg-slate-800 text-white border border-slate-700 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            Stations ({counts.existing})
+            Chargers ({counts.existing})
           </button>
           <button
             onClick={() => setRightTab('details')}
-            className={`flex-1 py-1.5 text-[11px] font-bold rounded-lg transition-all ${
+            className={`flex-1 py-1.5 text-[11px] font-semibold rounded-md transition-colors ${
               rightTab === 'details'
-                ? 'bg-emerald-500 text-dark-950 shadow-sm'
+                ? 'bg-slate-800 text-white border border-slate-700 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            Why Site?
+            Site Details
           </button>
           <button
             onClick={() => setRightTab('simulator')}
-            className={`flex-1 py-1.5 text-[11px] font-bold rounded-lg transition-all ${
+            className={`flex-1 py-1.5 text-[11px] font-semibold rounded-md transition-colors ${
               rightTab === 'simulator'
-                ? 'bg-emerald-500 text-dark-950 shadow-sm'
+                ? 'bg-slate-800 text-white border border-slate-700 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            What-If?
+            Simulator
           </button>
         </div>
 
@@ -310,6 +318,7 @@ export default function PlanningDashboard({
               setSelectedStation(stn);
             }}
             cityName={cityData.name}
+            onOpenHardware={onOpenHardware}
           />
         )}
 
@@ -323,6 +332,7 @@ export default function PlanningDashboard({
             onOpenCompare={() => setIsCompareOpen(true)}
             isCompared={compareList.some(c => c.id === selectedCandidate?.id)}
             onToggleCompare={handleToggleCompare}
+            onOpenHardware={onOpenHardware}
           />
         )}
 

@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
-import { Zap, MapPin, Search, Filter, ShieldCheck, ArrowUpRight, Gauge, CheckCircle2 } from 'lucide-react';
+import { Zap, MapPin, Search, Filter, ShieldCheck, ArrowUpRight, Gauge, CheckCircle2, Globe, Cpu } from 'lucide-react';
 import Badge from '../Common/Badge.jsx';
+import { getGoogleMapsUrl } from '../../data/mapProviders.js';
 
 export default function ExistingStationsList({
   stations = [],
   selectedStation,
   onSelectStation,
-  cityName
+  cityName,
+  onOpenHardware
 }) {
   const [search, setSearch] = useState('');
   const [operatorFilter, setOperatorFilter] = useState('ALL');
@@ -23,21 +25,21 @@ export default function ExistingStationsList({
   });
 
   return (
-    <div className="bg-dark-900 border border-slate-800 rounded-2xl p-4 shadow-xl flex flex-col space-y-3">
+    <div className="bg-[#111827] border border-slate-800 rounded-xl p-4 shadow-sm flex flex-col space-y-3">
       {/* Header */}
       <div className="flex items-center justify-between pb-2.5 border-b border-slate-800">
         <div>
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-bold text-slate-100 flex items-center gap-1.5">
-              <Zap className="w-4 h-4 text-cyan-400 fill-cyan-400/20" />
-              Existing Charging Stations
+              <Zap className="w-4 h-4 text-blue-400 fill-blue-400/20" />
+              Operational Stations Directory
             </h3>
-            <span className="text-[10px] bg-cyan-950 text-cyan-300 font-mono font-bold px-2 py-0.5 rounded border border-cyan-800">
-              {filtered.length} Mapped
+            <span className="text-[10px] bg-slate-800 text-slate-300 font-mono font-semibold px-2 py-0.5 rounded border border-slate-700">
+              {filtered.length} Active
             </span>
           </div>
           <p className="text-[11px] text-slate-400 mt-0.5">
-            Operational EV charging infrastructure in {cityName}
+            Network stations and charging points in {cityName}
           </p>
         </div>
       </div>
@@ -50,7 +52,7 @@ export default function ExistingStationsList({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Filter by station, operator, or locality..."
-          className="w-full bg-dark-850 border border-slate-700/80 rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+          className="w-full bg-[#0d131f] border border-slate-700 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500"
         />
       </div>
 
@@ -60,10 +62,10 @@ export default function ExistingStationsList({
           <button
             key={op}
             onClick={() => setOperatorFilter(op)}
-            className={`px-2 py-0.5 rounded-lg text-[10px] font-bold whitespace-nowrap transition-colors ${
+            className={`px-2.5 py-1 rounded-md text-[10px] font-semibold whitespace-nowrap transition-colors ${
               operatorFilter === op
-                ? 'bg-cyan-500 text-dark-950'
-                : 'bg-dark-850 text-slate-400 hover:text-slate-200 border border-slate-800'
+                ? 'bg-blue-600 text-white'
+                : 'bg-[#162032] text-slate-400 hover:text-slate-200 border border-slate-800'
             }`}
           >
             {op === 'ALL' ? 'All Operators' : op.split(' ')[0]}
@@ -80,23 +82,25 @@ export default function ExistingStationsList({
         ) : (
           filtered.map((stn) => {
             const isSelected = selectedStation?.id === stn.id;
+            const gmapsUrl = getGoogleMapsUrl(stn.lat, stn.lng, `${stn.name} EV Charging`);
+
             return (
               <div
                 key={stn.id}
                 onClick={() => onSelectStation(stn)}
-                className={`p-3 rounded-xl border transition-all cursor-pointer relative group ${
+                className={`p-3 rounded-lg border transition-colors cursor-pointer relative group ${
                   isSelected
-                    ? 'bg-cyan-950/40 border-cyan-400 shadow-glow-cyan ring-1 ring-cyan-400/50'
-                    : 'bg-dark-850/60 border-slate-800 hover:border-slate-700 hover:bg-dark-800/60'
+                    ? 'bg-[#162032] border-blue-500 shadow-sm'
+                    : 'bg-[#0d131f] border-slate-800 hover:border-slate-700 hover:bg-[#162032]'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-start gap-2.5">
-                    <div className="w-7 h-7 rounded-lg bg-cyan-950 border border-cyan-700 text-cyan-300 flex items-center justify-center font-bold text-xs flex-shrink-0">
+                    <div className="w-7 h-7 rounded-md bg-slate-800 border border-slate-700 text-blue-400 flex items-center justify-center font-bold text-xs flex-shrink-0">
                       ⚡
                     </div>
                     <div>
-                      <h4 className="text-xs font-bold text-slate-100 group-hover:text-cyan-300 transition-colors line-clamp-1">
+                      <h4 className="text-xs font-semibold text-slate-100 group-hover:text-blue-400 transition-colors line-clamp-1">
                         {stn.name}
                       </h4>
                       <p className="text-[10px] text-slate-400 line-clamp-1 mt-0.5">
@@ -105,19 +109,19 @@ export default function ExistingStationsList({
                     </div>
                   </div>
 
-                  <span className="text-[9px] font-mono font-bold text-emerald-400 bg-emerald-950 px-1.5 py-0.5 rounded border border-emerald-800 flex-shrink-0">
+                  <span className="text-[9px] font-mono font-semibold text-slate-300 bg-slate-800 px-1.5 py-0.5 rounded border border-slate-700 flex-shrink-0">
                     {stn.status}
                   </span>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 mt-2 pt-2 border-t border-slate-800/60 text-[10px]">
+                <div className="grid grid-cols-3 gap-2 mt-2 pt-2 border-t border-slate-800 text-[10px]">
                   <div>
                     <span className="text-slate-500 block">Operator</span>
                     <strong className="text-slate-300 truncate block">{stn.operator}</strong>
                   </div>
                   <div>
                     <span className="text-slate-500 block">Power</span>
-                    <strong className="text-cyan-400 font-mono">{stn.power_kw} kW</strong>
+                    <strong className="text-blue-400 font-mono">{stn.power_kw} kW</strong>
                   </div>
                   <div>
                     <span className="text-slate-500 block">Ports</span>
@@ -125,15 +129,46 @@ export default function ExistingStationsList({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-slate-800/40 text-[10px] text-slate-400">
-                  <span className="truncate">{stn.charger_type}</span>
-                  <button
-                    type="button"
-                    className="text-cyan-400 hover:text-cyan-300 font-bold flex items-center gap-0.5 flex-shrink-0"
-                  >
-                    <span>View on Map</span>
-                    <ArrowUpRight className="w-3 h-3" />
-                  </button>
+                <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-slate-800 text-[10px]">
+                  <span className="text-slate-400 truncate max-w-[120px]">{stn.charger_type}</span>
+                  
+                  <div className="flex items-center gap-2.5 flex-shrink-0">
+                    {onOpenHardware && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenHardware(stn);
+                        }}
+                        className="text-purple-400 hover:text-purple-300 font-medium flex items-center gap-1 transition-colors"
+                        title="Open Hardware & Battery Swapping Console"
+                      >
+                        <Cpu className="w-3 h-3" />
+                        <span>Hardware & Swap</span>
+                      </button>
+                    )}
+
+                    <a
+                      href={gmapsUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="text-blue-400 hover:text-blue-300 font-medium flex items-center gap-1 transition-colors"
+                      title="Open in Google Maps"
+                    >
+                      <Globe className="w-3 h-3" />
+                      <span>Google Maps</span>
+                      <ArrowUpRight className="w-2.5 h-2.5" />
+                    </a>
+
+                    <button
+                      type="button"
+                      className="text-slate-300 hover:text-white font-medium flex items-center gap-0.5"
+                    >
+                      <span>Focus</span>
+                      <ArrowUpRight className="w-3 h-3" />
+                    </button>
+                  </div>
                 </div>
               </div>
             );

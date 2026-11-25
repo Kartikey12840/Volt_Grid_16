@@ -76,7 +76,7 @@ export default function ExportReportModal({
 
         <button
           onClick={() => printScenarioReport(optimizationResult, cityData)}
-          className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-dark-950 font-extrabold text-xs shadow-glow-emerald transition-all"
+          className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-sm transition-all"
         >
           <Printer className="w-3.5 h-3.5" />
           <span>Print / Save PDF</span>

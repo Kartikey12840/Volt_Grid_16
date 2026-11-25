@@ -30,7 +30,7 @@ export default function NetworkAnalyticsView({
 
         <button
           onClick={onOpenPlanning}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-dark-950 font-extrabold text-xs shadow-glow-emerald transition-all"
+          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-sm transition-all"
         >
           <Sliders className="w-4 h-4" />
           <span>Launch Planning Dashboard</span>
@@ -138,7 +138,7 @@ export default function NetworkAnalyticsView({
                   <span className="font-mono text-emerald-400 font-bold">+{item.lift}% marginal → {item.total}% total</span>
                 </div>
                 <div className="w-full bg-dark-800 h-2.5 rounded-full overflow-hidden border border-slate-800">
-                  <div className="bg-gradient-to-r from-emerald-500 to-cyan-400 h-full rounded-full transition-all" style={{ width: item.width }} />
+                  <div className="bg-blue-500 h-full rounded-full transition-all" style={{ width: item.width }} />
                 </div>
               </div>
             ))}
