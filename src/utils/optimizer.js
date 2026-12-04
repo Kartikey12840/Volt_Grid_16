@@ -86,11 +86,16 @@ export function runOptimization({
     });
 
     if (bestCandidate && bestIndex !== -1) {
-      // Marginal lift calculation: top benchmark candidate preserves realistic prototype values
+      // Marginal lift calculation: step 1 preserves prototype benchmark; subsequent steps saturate smoothly toward 98.5% max urban reach
+      const maxCoverageCap = 98.5;
+      const maxRemainingGain = Math.max(0, +(maxCoverageCap - cumulativeCoverage).toFixed(1));
       let stepLift = bestCandidate.estimated_coverage_lift;
       if (step > 1) {
-        stepLift = +(stepLift * Math.pow(0.78, step - 1)).toFixed(1);
+        const headroomRatio = Math.max(0.08, (maxCoverageCap - cumulativeCoverage) / Math.max(1, maxCoverageCap - cityData.baselineCoverage));
+        stepLift = +(stepLift * Math.pow(0.92, step - 1) * headroomRatio).toFixed(1);
       }
+      stepLift = Math.min(maxRemainingGain, Math.max(0.1, stepLift));
+      cumulativeCoverage = +(cumulativeCoverage + stepLift).toFixed(1);
 
       const selected = {
         ...bestCandidate,
@@ -101,7 +106,7 @@ export function runOptimization({
 
       selectedCandidates.push(selected);
       remainingCandidates.splice(bestIndex, 1);
-      totalLift += stepLift;
+      totalLift = +(totalLift + stepLift).toFixed(1);
 
       // Update covered demand weights in zones
       demandZones.forEach(zone => {
@@ -113,9 +118,10 @@ export function runOptimization({
     }
   }
 
-  // Calculate network after metrics
-  const projectedCoverage = Math.min(96.5, +(cityData.baselineCoverage + totalLift).toFixed(1));
-  const projectedDemandServed = Math.min(95.0, +(cityData.baselineDemandServed + totalLift * 0.92).toFixed(1));
+  // Calculate network after metrics (exact match with summed marginal lifts)
+  const projectedCoverage = +(cityData.baselineCoverage + totalLift).toFixed(1);
+  const projectedDemandServed = Math.min(97.5, +(cityData.baselineDemandServed + totalLift * 0.95).toFixed(1));
+  const actualExistingCount = cityData.existingStations?.length || cityData.existingStationsCount || 0;
   
   const avgUtilization = selectedCandidates.length > 0
     ? Math.round(selectedCandidates.reduce((acc, c) => acc + c.estimated_utilization, 0) / selectedCandidates.length)
@@ -132,13 +138,13 @@ export function runOptimization({
         coverage: cityData.baselineCoverage,
         demandServed: cityData.baselineDemandServed,
         utilization: cityData.baselineAvgUtilization,
-        existingStations: cityData.existingStationsCount || cityData.existingStations.length
+        existingStations: actualExistingCount
       },
       after: {
         coverage: projectedCoverage,
         demandServed: projectedDemandServed,
         utilization: avgUtilization,
-        totalStations: (cityData.existingStationsCount || cityData.existingStations.length) + targetCount
+        totalStations: actualExistingCount + targetCount
       },
       impact: {
         coverageLift: +totalLift.toFixed(1),
@@ -146,7 +152,7 @@ export function runOptimization({
         avgCandidateScore: Math.round(
           selectedCandidates.reduce((sum, c) => sum + c.composite_score, 0) / Math.max(1, selectedCandidates.length)
         ),
-        estDailySessionsPerStation: Math.round(avgUtilization * 0.55 * 8), // ~32-45 sessions/day
+        estDailySessionsPerStation: Math.round((avgUtilization / 100) * 0.55 * 80), // ~32-45 sessions/day
         totalNewFastPlugs: targetCount * 4
       }
     }
@@ -169,13 +175,20 @@ export function simulateCustomDeployment(cityData, selectedIds = []) {
   }
 
   let totalLift = 0;
+  let cumulativeCoverage = cityData.baselineCoverage;
   candidates.forEach((cand, idx) => {
-    const decay = Math.pow(0.82, idx);
-    totalLift += cand.estimated_coverage_lift * decay;
+    const maxCoverageCap = 98.5;
+    const headroomRatio = idx === 0 ? 1 : Math.max(0.08, (maxCoverageCap - cumulativeCoverage) / Math.max(1, maxCoverageCap - cityData.baselineCoverage));
+    const stepLift = Math.min(
+      Math.max(0, +(maxCoverageCap - cumulativeCoverage).toFixed(1)),
+      Math.max(0.1, +(cand.estimated_coverage_lift * Math.pow(0.92, idx) * headroomRatio).toFixed(1))
+    );
+    cumulativeCoverage = +(cumulativeCoverage + stepLift).toFixed(1);
+    totalLift = +(totalLift + stepLift).toFixed(1);
   });
 
-  const projectedCoverage = Math.min(96.5, +(cityData.baselineCoverage + totalLift).toFixed(1));
-  const projectedDemandServed = Math.min(95.0, +(cityData.baselineDemandServed + totalLift * 0.9).toFixed(1));
+  const projectedCoverage = +(cityData.baselineCoverage + totalLift).toFixed(1);
+  const projectedDemandServed = Math.min(97.5, +(cityData.baselineDemandServed + totalLift * 0.95).toFixed(1));
   const avgUtilization = Math.round(
     candidates.reduce((sum, c) => sum + c.estimated_utilization, 0) / candidates.length
   );
@@ -185,7 +198,7 @@ export function simulateCustomDeployment(cityData, selectedIds = []) {
     projectedCoverage,
     projectedDemandServed,
     utilization: avgUtilization,
-    sessions: Math.round(avgUtilization * 0.52 * 8 * candidates.length),
+    sessions: Math.round((avgUtilization / 100) * 0.52 * 80 * candidates.length),
     selectedCandidates: candidates
   };
 }

@@ -8,7 +8,8 @@ export const DEFAULT_TB_CONFIG = {
   enabled: true,
   host: 'https://thingsboard.cloud',
   connectionType: 'token', // 'token' | 'deviceId' | 'dashboard'
-  token: 'FyGsRJonylOniqGvDEDT', // User's ThingsBoard Device Access Token
+  token: 'FyGsRJonylOniqGvDEDT', // BAY 1 (Physical Breadboard ESP32) Access Token
+  bay2Token: 'dTzahdGn2KjpGFQCoER2', // BAY 2 (VS Code Wokwi ESP32) Access Token
   deviceId: '', // ThingsBoard Device UUID (e.g. 78a9c2b0-...)
   dashboardUrl: '', // Optional ThingsBoard Public Dashboard URL for iframe embed
   keys: {
@@ -18,14 +19,19 @@ export const DEFAULT_TB_CONFIG = {
     power: 'power',
     status: 'status'
   },
-  pollIntervalMs: 2500
+  pollIntervalMs: 1000
 };
 
 export function getThingsBoardConfig() {
   try {
     const saved = localStorage.getItem('thingsboard_hw_config');
     if (saved) {
-      return { ...DEFAULT_TB_CONFIG, ...JSON.parse(saved) };
+      const parsed = JSON.parse(saved);
+      return {
+        ...DEFAULT_TB_CONFIG,
+        ...parsed,
+        pollIntervalMs: Math.min(parsed.pollIntervalMs || 1000, 1000)
+      };
     }
   } catch (e) {
     console.warn('Could not read ThingsBoard config from localStorage:', e);
@@ -54,6 +60,62 @@ function cleanHostUrl(host) {
 }
 
 /**
+ * Fetches JSON from ThingsBoard, preferring /tb-proxy on thingsboard.cloud in browser
+ * environments to avoid unnecessary CORS preflight failures, with direct fallback.
+ */
+async function fetchThingsBoardJson(apiPath, host, headers = { 'Accept': 'application/json' }) {
+  const canUseProxy = host.includes('thingsboard.cloud') && typeof window !== 'undefined';
+  const urls = canUseProxy
+    ? [`/tb-proxy${apiPath}`, `${host}${apiPath}`]
+    : [`${host}${apiPath}`];
+
+  let lastError = null;
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { headers });
+      if (res.ok) {
+        return await res.json();
+      }
+      lastError = new Error(`ThingsBoard API returned HTTP ${res.status} (${res.statusText})`);
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError || new Error('Failed to fetch from ThingsBoard');
+}
+
+/**
+ * Pushes desired multi-bay configuration / live peer power & SoC overrides to ThingsBoard client attributes
+ * so the physical ESP32 BAY 1 node or Wokwi BAY 2 node picks them up cleanly on its MQTT sync cycle.
+ */
+export async function pushThingsBoardAttributes(config, payload, overrideToken = null) {
+  const token = (overrideToken || config?.token || '').trim();
+  if (!token) {
+    throw new Error('Device Access Token required to control ESP32');
+  }
+  const host = cleanHostUrl(config?.host || 'https://thingsboard.cloud');
+  const apiPath = `/api/v1/${token}/attributes`;
+  const canUseProxy = host.includes('thingsboard.cloud') && typeof window !== 'undefined';
+  const urls = canUseProxy ? [`/tb-proxy${apiPath}`, `${host}${apiPath}`] : [`${host}${apiPath}`];
+
+  let lastError = null;
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) return true;
+      lastError = new Error(`ThingsBoard HTTP ${res.status}`);
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError || new Error('Failed to push attributes to ThingsBoard');
+}
+
+/**
  * Fetches latest telemetry from ThingsBoard
  */
 export async function fetchThingsBoardTelemetry(config) {
@@ -75,39 +137,10 @@ export async function fetchThingsBoardTelemetry(config) {
       throw new Error('Device Access Token is empty');
     }
 
-    // Try fetching device attributes (often holds latest state)
-    const directUrl = `${host}/api/v1/${config.token.trim()}/attributes`;
-    
-    let rawData = null;
-    let fetchError = null;
-
-    try {
-      const res = await fetch(directUrl, { headers: { 'Accept': 'application/json' } });
-      if (res.ok) {
-        rawData = await res.json();
-      } else {
-        throw new Error(`Device API returned HTTP ${res.status} (${res.statusText})`);
-      }
-    } catch (err) {
-      fetchError = err;
-      // If direct request fails (e.g. CORS), attempt local proxy fallback if host is thingsboard.cloud
-      if (host.includes('thingsboard.cloud') && typeof window !== 'undefined' && window.location.hostname === 'localhost') {
-        try {
-          const proxyUrl = `/tb-proxy/api/v1/${config.token.trim()}/attributes`;
-          const pRes = await fetch(proxyUrl);
-          if (pRes.ok) {
-            rawData = await pRes.json();
-            fetchError = null;
-          }
-        } catch {
-          // ignore proxy secondary failure
-        }
-      }
-    }
-
-    if (fetchError && !rawData) {
-      throw fetchError;
-    }
+    const rawData = await fetchThingsBoardJson(
+      `/api/v1/${config.token.trim()}/attributes`,
+      host
+    );
 
     const flat = {
       ...(rawData?.client || {}),
@@ -125,42 +158,16 @@ export async function fetchThingsBoardTelemetry(config) {
     }
 
     const keysParam = encodeURIComponent(queriedKeys.join(','));
-    const directUrl = `${host}/api/plugins/telemetry/DEVICE/${config.deviceId.trim()}/values/timeseries?keys=${keysParam}`;
-
     const headers = { 'Accept': 'application/json' };
     if (config.token) {
       headers['X-Authorization'] = `Bearer ${config.token.trim()}`;
     }
 
-    let rawData = null;
-    let fetchError = null;
-
-    try {
-      const res = await fetch(directUrl, { headers });
-      if (res.ok) {
-        rawData = await res.json();
-      } else {
-        throw new Error(`REST API returned HTTP ${res.status} (${res.statusText})`);
-      }
-    } catch (err) {
-      fetchError = err;
-      if (host.includes('thingsboard.cloud') && typeof window !== 'undefined' && window.location.hostname === 'localhost') {
-        try {
-          const proxyUrl = `/tb-proxy/api/plugins/telemetry/DEVICE/${config.deviceId.trim()}/values/timeseries?keys=${keysParam}`;
-          const pRes = await fetch(proxyUrl, { headers });
-          if (pRes.ok) {
-            rawData = await pRes.json();
-            fetchError = null;
-          }
-        } catch {
-          // ignore proxy secondary failure
-        }
-      }
-    }
-
-    if (fetchError && !rawData) {
-      throw fetchError;
-    }
+    const rawData = await fetchThingsBoardJson(
+      `/api/plugins/telemetry/DEVICE/${config.deviceId.trim()}/values/timeseries?keys=${keysParam}`,
+      host,
+      headers
+    );
 
     // Format is { key: [{ ts: 12345, value: "32.4" }] }
     const flat = {};
@@ -223,15 +230,17 @@ function formatTelemetryData(raw, keysMap) {
   const iRaw = findVal(kCurrent, ['current', 'amps', 'i', 'current_load', 'amp', 'overloadCurrentA']);
   const tRaw = findVal(kTemp, ['temperature', 'temp', 't', 'sensor_temp', 'heat']);
   const pRaw = findVal(kPower, ['power', 'kw', 'power_supply', 'p', 'watt', 'maxStationLoadW']);
-  const sRaw = findVal(kStatus, ['status', 'state', 'breaker', 'relay', 'system_status']);
+  const sRaw = findVal(kStatus, ['status', 'bayStatus', 'state', 'breaker', 'relay', 'system_status']);
 
-  const voltage = vRaw !== undefined ? Math.round(parseFloat(vRaw)) : 415;
+  const voltage = vRaw !== undefined ? Math.round(parseFloat(vRaw)) : null;
   const current = iRaw !== undefined ? parseFloat(parseFloat(iRaw).toFixed(1)) : null;
   const temperature = tRaw !== undefined ? parseFloat(parseFloat(tRaw).toFixed(1)) : null;
-  let power = pRaw !== undefined ? Math.round(parseFloat(pRaw)) : null;
+  const rawPowerNum = pRaw !== undefined ? parseFloat(pRaw) : null;
+  const powerWatts = rawPowerNum !== null && !isNaN(rawPowerNum) ? Math.round(rawPowerNum) : null;
+  let power = powerWatts;
   if (power !== null && power > 500) {
-    // If Watts (e.g. 3000W), scale to kW
-    power = Math.round(power / 1000);
+    // Keep high-level station kW gauge scaled when telemetry reports Watts (e.g. 3000W -> 3 kW)
+    power = parseFloat((power / 1000).toFixed(2));
   }
 
   let status = 'ONLINE';
@@ -239,7 +248,7 @@ function formatTelemetryData(raw, keysMap) {
     const str = String(sRaw).toUpperCase();
     if (str.includes('STOP') || str === '0' || str === 'FALSE' || str === 'OFF') {
       status = 'STOPPED';
-    } else if (str.includes('TRIP') || str.includes('WARN') || str.includes('EMERGENCY')) {
+    } else if (str.includes('TRIP') || str.includes('WARN') || str.includes('EMERGENCY') || str.includes('DEFER')) {
       status = 'TRIPPED';
     } else {
       status = 'ONLINE';
@@ -253,6 +262,28 @@ function formatTelemetryData(raw, keysMap) {
     current,
     temperature,
     power,
+    powerWatts,
+    bayStatus: raw.bayStatus || (sRaw ? String(sRaw).toUpperCase() : null),
+    throttleLevel: raw.throttleLevel !== undefined ? Number(raw.throttleLevel) : null,
+    loadDecision: raw.loadDecision || null,
+    overloadActive: raw.overloadActive !== undefined ? Boolean(raw.overloadActive) : false,
+    energyWh: raw.energyWh !== undefined ? parseFloat(Number(raw.energyWh).toFixed(2)) : null,
+    sessionCostINR: raw.sessionCostINR !== undefined ? parseFloat(Number(raw.sessionCostINR).toFixed(2)) : null,
+    tariffRateINR: raw.tariffRateINR !== undefined ? Number(raw.tariffRateINR) : null,
+    bay1SocPct: raw.bay1SocPct !== undefined ? Number(raw.bay1SocPct) : null,
+    bay1Active: raw.bay1Active !== undefined ? Boolean(raw.bay1Active) : false,
+    bay1PowerW: raw.bay1PowerW !== undefined ? Number(raw.bay1PowerW) : 0,
+    bay1ThrottleLevel: raw.bay1ThrottleLevel !== undefined ? Number(raw.bay1ThrottleLevel) : null,
+    bay1Decision: raw.bay1Decision || null,
+    bay2Active: raw.bay2Active !== undefined ? Boolean(raw.bay2Active) : false,
+    bay2SocPct: raw.bay2SocPct !== undefined ? Number(raw.bay2SocPct) : null,
+    bay2PowerW: raw.bay2PowerW !== undefined ? Number(raw.bay2PowerW) : 0,
+    bay2ThrottleLevel: raw.bay2ThrottleLevel !== undefined ? Number(raw.bay2ThrottleLevel) : null,
+    bay2Decision: raw.bay2Decision || null,
+    stationPowerW: raw.stationPowerW !== undefined ? Number(raw.stationPowerW) : null,
+    stationPriorityReason: raw.stationPriorityReason || null,
+    predictedArrivalProb: raw.predictedArrivalProb !== undefined ? Number(raw.predictedArrivalProb) : null,
+    predictedDurationMin: raw.predictedDurationMin !== undefined ? Number(raw.predictedDurationMin) : null,
     status,
     rawKeysReceived: Object.keys(raw),
     rawPayload: raw,

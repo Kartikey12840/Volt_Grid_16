@@ -42,7 +42,7 @@ export function downloadScenarioCSV(optimizationResult, cityData) {
   ]);
 
   const lines = [
-    `# Smart EV Infrastructure Planning Report`,
+    `# VoltGrid AI — Geo-Sited EV Infrastructure & Edge-AI Smart Grid Report`,
     `# City: ${cityData.name}`,
     `# Objective: ${optimizationResult.objectiveName}`,
     `# Baseline Coverage: ${optimizationResult.metrics.before.coverage}% -> Projected: ${optimizationResult.metrics.after.coverage}% (+${optimizationResult.metrics.impact.coverageLift}%)`,
@@ -57,7 +57,7 @@ export function downloadScenarioCSV(optimizationResult, cityData) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.setAttribute('href', url);
-  link.setAttribute('download', `ChargeOpt_Plan_${cityData.name}_${optimizationResult.objective}_${Date.now()}.csv`);
+  link.setAttribute('download', `VoltGridAI_Plan_${cityData.name}_${optimizationResult.objective}_${Date.now()}.csv`);
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
@@ -73,7 +73,7 @@ export function printScenarioReport(optimizationResult, cityData) {
     <!DOCTYPE html>
     <html>
       <head>
-        <title>EV Infrastructure Planning Report — ${cityData.name}</title>
+        <title>VoltGrid AI — Deployment Plan (${cityData.name})</title>
         <style>
           body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #1e293b; padding: 40px; max-width: 900px; margin: 0 auto; line-height: 1.5; }
           .header { border-bottom: 3px solid #2563eb; padding-bottom: 20px; margin-bottom: 24px; display: flex; justify-content: space-between; align-items: center; }
@@ -96,7 +96,7 @@ export function printScenarioReport(optimizationResult, cityData) {
       <body>
         <div class="header">
           <div>
-            <div class="title">⚡ SMART EV INFRASTRUCTURE — Deployment Plan</div>
+            <div class="title">⚡ VoltGrid AI — Deployment Plan</div>
             <div class="subtitle">Generated for City of <strong>${cityData.name}</strong> • Objective: <strong>${optimizationResult.objectiveName}</strong></div>
           </div>
           <div>

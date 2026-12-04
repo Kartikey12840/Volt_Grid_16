@@ -4,6 +4,10 @@
   "framework": "vite",
   "rewrites": [
     {
+      "source": "/tb-proxy/:path*",
+      "destination": "https://thingsboard.cloud/:path*"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

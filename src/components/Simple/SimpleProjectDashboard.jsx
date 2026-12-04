@@ -36,16 +36,17 @@ import {
 } from 'lucide-react';
 import { CITIES_LIST, getCityData } from '../../data/cities.js';
 import { runOptimization } from '../../utils/optimizer.js';
+import { calculateHaversineDistance } from '../../utils/geo.js';
 import { OBJECTIVES } from '../../data/types.js';
 import { MAP_PROVIDERS } from '../../data/mapProviders.js';
-import { getStationHardwareTelemetry, calculateDynamicPowerDistribution, DEFAULT_HOURLY_BUSYNESS } from '../../data/hardwareData.js';
+import { DEFAULT_HOURLY_BUSYNESS } from '../../data/hardwareData.js';
 import { downloadScenarioCSV, printScenarioReport } from '../../utils/export.js';
 import {
   getThingsBoardConfig,
   saveThingsBoardConfig,
   fetchThingsBoardTelemetry,
+  pushThingsBoardAttributes,
   testThingsBoardConnection,
-  generateMockHardwarePacket,
   DEFAULT_TB_CONFIG
 } from '../../services/thingsboard.js';
 
@@ -60,8 +61,14 @@ export default function SimpleProjectDashboard() {
   const [selectedCandidateId, setSelectedCandidateId] = useState(null);
   const [selectedStationId, setSelectedStationId] = useState(null);
   const [baseMap, setBaseMap] = useState('google_roadmap');
+  const [showDemandZones, setShowDemandZones] = useState(true);
+  const [showCoverageCircles, setShowCoverageCircles] = useState(true);
+  const [directoryFilter, setDirectoryFilter] = useState('all'); // 'all' | 'selected' | 'remaining'
+  const [directorySearch, setDirectorySearch] = useState('');
 
   const cityData = useMemo(() => getCityData(currentCityId), [currentCityId]);
+
+  const activeObjective = OBJECTIVES[objectiveId] || OBJECTIVES.max_coverage;
 
   // Run Optimization computation
   const optimizationResult = useMemo(() => {
@@ -72,115 +79,238 @@ export default function SimpleProjectDashboard() {
     });
   }, [cityData, objectiveId, stationCount]);
 
+  // Helper: distance to nearest operational charger
+  const getNearestExisting = (lat, lng) => {
+    if (!cityData?.existingStations?.length) return null;
+    let nearest = null;
+    let minKm = Infinity;
+    cityData.existingStations.forEach(s => {
+      const d = calculateHaversineDistance(lat, lng, s.lat, s.lng);
+      if (d < minKm) {
+        minKm = d;
+        nearest = s;
+      }
+    });
+    return nearest ? { station: nearest, km: +minKm.toFixed(1) } : null;
+  };
+
+  // Ordered candidate list: Selected Top N in exact greedy rank order, then remaining sorted by score
+  const rankedCandidateRows = useMemo(() => {
+    const selectedIds = new Set(optimizationResult.selectedCandidates.map(c => c.id));
+    const selected = optimizationResult.selectedCandidates.map((c, i) => ({
+      ...c,
+      isChosen: true,
+      finalRank: i + 1
+    }));
+    const unselected = (optimizationResult.allCandidatesScored || [])
+      .filter(c => !selectedIds.has(c.id))
+      .map((c, i) => ({
+        ...c,
+        isChosen: false,
+        finalRank: selected.length + i + 1
+      }));
+    return [...selected, ...unselected];
+  }, [optimizationResult]);
+
   const selectedCandidate = useMemo(() => {
     if (selectedCandidateId) {
-      return cityData.candidateSites.find(c => c.id === selectedCandidateId) || cityData.candidateSites[0];
+      return (
+        rankedCandidateRows.find(c => c.id === selectedCandidateId) ||
+        optimizationResult.selectedCandidates[0] ||
+        cityData.candidateSites[0]
+      );
     }
     return optimizationResult.selectedCandidates[0] || cityData.candidateSites[0];
-  }, [cityData, selectedCandidateId, optimizationResult]);
+  }, [cityData, selectedCandidateId, optimizationResult, rankedCandidateRows]);
 
-  // 3. Hardware Simulator State (IoT & Safety)
-  const [systemStatus, setSystemStatus] = useState('ONLINE'); // 'ONLINE' | 'STOPPED' | 'TRIPPED'
-  const [voltage, setVoltage] = useState(415);
-  const [temperature, setTemperature] = useState(32.4);
-  const [powerSupplyKw, setPowerSupplyKw] = useState(180);
+  const selectedExistingStation = useMemo(() => {
+    if (!selectedStationId) return null;
+    return cityData.existingStations.find(s => s.id === selectedStationId) || null;
+  }, [cityData, selectedStationId]);
 
-  // 4. Multi-Car Balancer State
-  const [cars, setCars] = useState([
-    { id: 'car-1', name: 'Car #1 (Nexon EV)', batteryPct: 25, maxChargingKw: 60 },
-    { id: 'car-2', name: 'Car #2 (MG ZS EV)', batteryPct: 62, maxChargingKw: 80 },
-    { id: 'car-3', name: 'Car #3 (Ioniq 5)', batteryPct: 84, maxChargingKw: 120 }
-  ]);
-
-  const powerDistribution = useMemo(() => {
-    if (systemStatus !== 'ONLINE') {
-      return {
-        totalPowerSupplyKw: powerSupplyKw,
-        allocatedKw: 0,
-        unallocatedKw: powerSupplyKw,
-        gridLoadPct: 0,
-        carAllocations: cars.map(c => ({ ...c, allocatedKw: 0, isThrottled: false, stage: 'OFFLINE' }))
-      };
+  const focusSiteOnMap = (site, isCandidate = true) => {
+    if (isCandidate) {
+      setSelectedCandidateId(site.id);
+      setSelectedStationId(null);
+    } else {
+      setSelectedStationId(site.id);
+      setSelectedCandidateId(null);
     }
-    return calculateDynamicPowerDistribution(powerSupplyKw, cars);
-  }, [powerSupplyKw, cars, systemStatus]);
+    setActiveTab('map');
+    setTimeout(() => {
+      if (mapInstanceRef.current && site.lat && site.lng) {
+        mapInstanceRef.current.flyTo([site.lat, site.lng], 13.5, { duration: 0.7 });
+      }
+    }, 120);
+  };
 
-  // Current calculation (Amps = Power kW * 1000 / Voltage)
-  const currentAmps = useMemo(() => {
-    if (systemStatus !== 'ONLINE' || voltage <= 0) return 0;
-    return Math.round((powerDistribution.allocatedKw * 1000) / voltage);
-  }, [powerDistribution.allocatedKw, voltage, systemStatus]);
-
-  // 5. ThingsBoard IoT Telemetry State
+  // 3. Hardware Connection & ThingsBoard Live State (No fake demo defaults)
+  const [systemStatus, setSystemStatus] = useState('OFFLINE'); // 'OFFLINE' | 'ONLINE' | 'TRIPPED'
   const [tbConfig, setTbConfig] = useState(getThingsBoardConfig);
   const [isLiveActive, setIsLiveActive] = useState(false);
   const [isTbModalOpen, setIsTbModalOpen] = useState(false);
-  const [tbStatus, setTbStatus] = useState('IDLE'); // 'IDLE' | 'CONNECTING' | 'CONNECTED' | 'ERROR' | 'DEMO'
+  const [tbStatus, setTbStatus] = useState('IDLE'); // 'IDLE' | 'CONNECTING' | 'CONNECTED' | 'ERROR'
   const [tbLastUpdated, setTbLastUpdated] = useState(null);
   const [tbError, setTbError] = useState(null);
   const [tbRawPayload, setTbRawPayload] = useState(null);
+  const [tbLiveMetrics, setTbLiveMetrics] = useState(null);
+  const [tbBay2Metrics, setTbBay2Metrics] = useState(null);
+  const [tbBay2Connected, setTbBay2Connected] = useState(false);
   const [viewEmbedDashboard, setViewEmbedDashboard] = useState(false);
+
+  // 5b. Live 2-Bay Edge AI Load Balancer State (Physical BAY 1 + Wokwi BAY 2)
+  const [dualBay1Soc, setDualBay1Soc] = useState(50);
+  const [dualBay2Soc, setDualBay2Soc] = useState(90);
+  const [isSyncingDualBay, setIsSyncingDualBay] = useState(false);
+  const [dualBaySyncNote, setDualBaySyncNote] = useState('');
+  const lastCrossSyncRef = useRef('');
+
+  const syncDualBaySoCToBothNodes = async (b1Soc, b2Soc, b1Data = tbLiveMetrics, b2Data = tbBay2Metrics) => {
+    setDualBay1Soc(b1Soc);
+    setDualBay2Soc(b2Soc);
+    setIsSyncingDualBay(true);
+    setDualBaySyncNote('Syncing real Bay 1 (COM5) ↔ Bay 2 (VS Code Wokwi)...');
+    try {
+      const b2Token = tbConfig.bay2Token || DEFAULT_TB_CONFIG.bay2Token;
+      const b2OnlineCharging = Boolean(b2Data && b2Data.bayStatus === 'CHARGING');
+      const b1OnlineCharging = Boolean(b1Data && b1Data.bayStatus === 'CHARGING');
+
+      await Promise.all([
+        pushThingsBoardAttributes(tbConfig, {
+          reqBay1Soc: b1Soc,
+          reqBay2Soc: b2Soc,
+          reqBay2PowerW: b2OnlineCharging ? (b2Data?.powerWatts ?? 0) : 0,
+          reqBay2Active: b2OnlineCharging,
+          reqBay2DurationMin: b2Data?.predictedDurationMin ?? 0
+        }),
+        pushThingsBoardAttributes(tbConfig, {
+          reqBay1Soc: b1Soc,
+          reqBay2Soc: b2Soc,
+          reqBay1PowerW: b1OnlineCharging ? (b1Data?.powerWatts ?? 0) : 0,
+          reqBay1Active: b1OnlineCharging,
+          reqBay1DurationMin: b1Data?.predictedDurationMin ?? 0
+        }, b2Token)
+      ]);
+      if (!isLiveActive) {
+        setIsLiveActive(true);
+        setTbStatus('CONNECTING');
+      }
+      setDualBaySyncNote('Synced SoC & live peer loads to both BAY 1 and BAY 2!');
+    } catch (err) {
+      setDualBaySyncNote(`Sync error: ${err.message}`);
+    } finally {
+      setIsSyncingDualBay(false);
+    }
+  };
 
   // Modal form temporary state
   const [tempConfig, setTempConfig] = useState(tbConfig);
   const [testResult, setTestResult] = useState(null);
   const [isTesting, setIsTesting] = useState(false);
 
-  // Live polling effect for ThingsBoard
+  const disconnectHardwareFeed = () => {
+    setIsLiveActive(false);
+    setTbStatus('IDLE');
+    setSystemStatus('OFFLINE');
+    setTbLiveMetrics(null);
+    setTbBay2Metrics(null);
+    setTbBay2Connected(false);
+    setTbRawPayload(null);
+    setTbLastUpdated(null);
+    setTbError(null);
+    lastCrossSyncRef.current = '';
+  };
+
+  // Live polling effect for ThingsBoard (Simultaneously polls BAY 1 Physical + BAY 2 VS Code Wokwi)
   useEffect(() => {
     if (!isLiveActive) return;
 
     let isMounted = true;
+    let inFlight = false;
     const poll = async () => {
+      if (inFlight) return;
+      inFlight = true;
       try {
-        if (tbStatus === 'DEMO') {
-          const mock = generateMockHardwarePacket({ voltage, temperature, power: powerSupplyKw });
-          if (!isMounted) return;
-          setVoltage(mock.voltage);
-          setTemperature(mock.temperature);
-          setTbRawPayload(mock.rawPayload);
-          setTbLastUpdated(mock.timestamp);
-          setTbError(null);
-          return;
-        }
+        const bay2Cfg = {
+          ...tbConfig,
+          connectionType: 'token',
+          deviceId: '',
+          token: tbConfig.bay2Token || DEFAULT_TB_CONFIG.bay2Token
+        };
 
-        const data = await fetchThingsBoardTelemetry(tbConfig);
+        const [bay1Result, bay2Result] = await Promise.allSettled([
+          fetchThingsBoardTelemetry(tbConfig),
+          fetchThingsBoardTelemetry(bay2Cfg)
+        ]);
+
         if (!isMounted) return;
-        setTbStatus('CONNECTED');
-        setTbError(null);
-        setTbLastUpdated(data.timestamp);
-        setTbRawPayload(data.rawPayload);
 
-        if (data.voltage !== null && !isNaN(data.voltage)) {
-          setVoltage(data.voltage);
-        }
-        if (data.temperature !== null && !isNaN(data.temperature)) {
-          setTemperature(data.temperature);
-          if (data.temperature >= 60) {
+        if (bay1Result.status === 'fulfilled') {
+          const data = bay1Result.value;
+          setTbStatus('CONNECTED');
+          setTbError(null);
+          setTbLastUpdated(data.timestamp);
+          setTbRawPayload(data.rawPayload);
+          setTbLiveMetrics(data);
+
+          if (data.temperature >= 45 && data.loadDecision === 'DEFER') {
             setSystemStatus('TRIPPED');
+          } else {
+            setSystemStatus(data.status || 'ONLINE');
           }
+        } else {
+          throw bay1Result.reason;
         }
-        if (data.power !== null && !isNaN(data.power)) {
-          setPowerSupplyKw(data.power);
-        }
-        if (data.status) {
-          setSystemStatus(data.status);
+
+        const b2Data = bay2Result.status === 'fulfilled' ? bay2Result.value : null;
+        const b2HasTelemetry = Boolean(b2Data && (b2Data.rawPayload?.bayId === 'BAY 2' || b2Data.bayStatus));
+        setTbBay2Connected(b2HasTelemetry);
+        setTbBay2Metrics(b2HasTelemetry ? b2Data : null);
+
+        // Real-time Peer Exchange: forward real Wokwi BAY 2 telemetry -> BAY 1 and real Breadboard BAY 1 -> BAY 2
+        if (bay1Result.status === 'fulfilled' && b2HasTelemetry) {
+          const b1Data = bay1Result.value;
+          const b1Charging = b1Data.bayStatus === 'CHARGING';
+          const b2Charging = b2Data.bayStatus === 'CHARGING';
+          const signature = `${b1Charging}:${b1Data.powerWatts ?? 0}:${b1Data.predictedDurationMin ?? 0}|${b2Charging}:${b2Data.powerWatts ?? 0}:${b2Data.predictedDurationMin ?? 0}|${dualBay1Soc}:${dualBay2Soc}`;
+
+          if (signature !== lastCrossSyncRef.current) {
+            lastCrossSyncRef.current = signature;
+            Promise.allSettled([
+              pushThingsBoardAttributes(tbConfig, {
+                reqBay1Soc: dualBay1Soc,
+                reqBay2Soc: dualBay2Soc,
+                reqBay2PowerW: b2Charging ? (b2Data.powerWatts ?? 0) : 0,
+                reqBay2Active: b2Charging,
+                reqBay2DurationMin: b2Data.predictedDurationMin ?? 0
+              }),
+              pushThingsBoardAttributes(tbConfig, {
+                reqBay1Soc: dualBay1Soc,
+                reqBay2Soc: dualBay2Soc,
+                reqBay1PowerW: b1Charging ? (b1Data.powerWatts ?? 0) : 0,
+                reqBay1Active: b1Charging,
+                reqBay1DurationMin: b1Data.predictedDurationMin ?? 0
+              }, bay2Cfg.token)
+            ]);
+          }
         }
       } catch (err) {
         if (!isMounted) return;
         setTbError(err.message || 'ThingsBoard connection error');
         setTbStatus('ERROR');
+      } finally {
+        inFlight = false;
       }
     };
 
     poll();
-    const interval = setInterval(poll, tbConfig.pollIntervalMs || 2500);
+    const interval = setInterval(poll, tbConfig.pollIntervalMs || 1000);
 
     return () => {
       isMounted = false;
       clearInterval(interval);
     };
-  }, [isLiveActive, tbStatus, tbConfig, voltage, temperature, powerSupplyKw]);
+  }, [isLiveActive, tbConfig, dualBay1Soc, dualBay2Soc]);
 
   // 5. Leaflet Map Instance Ref
   const mapContainerRef = useRef(null);
@@ -246,28 +376,53 @@ export default function SimpleProjectDashboard() {
     mapInstanceRef.current.flyTo(cityData.center, cityData.zoom, { duration: 1 });
   }, [cityData]);
 
-  // Render Markers on Map
+  // Render Markers & Polygons on Map
   useEffect(() => {
     if (!mapInstanceRef.current || !markersLayerRef.current) return;
     markersLayerRef.current.clearLayers();
+
+    // 0. Demand Zones Polygons (Underserved Deserts vs Covered Areas)
+    if (showDemandZones && Array.isArray(cityData.demandZones)) {
+      cityData.demandZones.forEach(zone => {
+        if (!Array.isArray(zone.polygon)) return;
+        const uncovered = !zone.initially_covered;
+        const poly = L.polygon(zone.polygon, {
+          color: uncovered ? '#f97316' : '#10b981',
+          weight: uncovered ? 1.5 : 1,
+          dashArray: uncovered ? '5, 5' : undefined,
+          fillColor: uncovered ? '#fb923c' : '#34d399',
+          fillOpacity: uncovered ? 0.14 : 0.06
+        });
+        poly.bindPopup(`
+          <div style="font-family: sans-serif; font-size: 12px; color: #1e293b; min-width: 190px;">
+            <strong style="color: ${uncovered ? '#c2410c' : '#047857'};">${uncovered ? '⚠️ Underserved Demand Zone' : '✓ Covered Zone'}</strong><br/>
+            <strong>${zone.name}</strong><br/>
+            <span>Demand Index: <strong>${zone.demand_index}/100</strong> • EV Density: ${zone.ev_density_index}/100</span><br/>
+            <span style="color: #64748b;">Pop Density: ${zone.population_density?.toLocaleString()}/km²</span>
+          </div>
+        `);
+        poly.addTo(markersLayerRef.current);
+      });
+    }
 
     const selectedIds = optimizationResult.selectedCandidates.map(c => c.id);
 
     // 1. Existing Stations (Green Pins)
     cityData.existingStations.forEach(stn => {
       const isSelected = selectedStationId === stn.id;
+      const ports = stn.ports || stn.fast_plugs || 4;
       const iconHtml = `
-        <div style="background-color: ${isSelected ? '#047857' : '#059669'}; color: white; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 13px; border: 2px solid white; box-shadow: 0 2px 6px rgba(0,0,0,0.3);">
+        <div style="background-color: ${isSelected ? '#047857' : '#059669'}; color: white; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 13px; border: ${isSelected ? '3px solid #fbbf24' : '2px solid white'}; box-shadow: 0 2px 6px rgba(0,0,0,0.3);">
           ⚡
         </div>
       `;
       const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [28, 28], iconAnchor: [14, 14] });
       const marker = L.marker([stn.lat, stn.lng], { icon });
       marker.bindPopup(`
-        <div style="font-family: sans-serif; font-size: 12px; color: #1e293b; min-width: 180px;">
+        <div style="font-family: sans-serif; font-size: 12px; color: #1e293b; min-width: 190px;">
           <strong style="font-size: 13px; color: #047857;">Operational Station</strong><br/>
           <strong>${stn.name}</strong><br/>
-          <span>Power: ${stn.power_kw} kW • ${stn.fast_plugs} Fast Plugs</span><br/>
+          <span>Power: ${stn.power_kw} kW • ${ports} Charging Ports</span><br/>
           <span style="color: #64748b;">${stn.operator}</span>
         </div>
       `);
@@ -282,9 +437,10 @@ export default function SimpleProjectDashboard() {
     cityData.candidateSites.forEach(cand => {
       const isChosen = selectedIds.includes(cand.id);
       const chosenRank = selectedIds.indexOf(cand.id) + 1;
-      const isFocus = selectedCandidate?.id === cand.id;
+      const scored = optimizationResult.allCandidatesScored?.find(c => c.id === cand.id) || cand;
+      const isFocus = !selectedStationId && selectedCandidate?.id === cand.id;
 
-      const bgColor = isChosen ? (isFocus ? '#1d4ed8' : '#2563eb') : '#64748b';
+      const bgColor = isChosen ? (isFocus ? '#1d4ed8' : '#2563eb') : (isFocus ? '#334155' : '#64748b');
       const border = isFocus ? '3px solid #fbbf24' : '2px solid white';
       const iconHtml = `
         <div style="background-color: ${bgColor}; color: white; min-width: 28px; height: 28px; padding: 0 4px; border-radius: 14px; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 11px; border: ${border}; box-shadow: 0 2px 6px rgba(0,0,0,0.35);">
@@ -295,14 +451,14 @@ export default function SimpleProjectDashboard() {
       const marker = L.marker([cand.lat, cand.lng], { icon });
 
       marker.bindPopup(`
-        <div style="font-family: sans-serif; font-size: 12px; color: #1e293b; min-width: 200px;">
+        <div style="font-family: sans-serif; font-size: 12px; color: #1e293b; min-width: 210px;">
           <strong style="font-size: 13px; color: ${isChosen ? '#2563eb' : '#475569'};">
-            ${isChosen ? `Rank #${chosenRank} Recommended Location` : 'Candidate Expansion Site'}
+            ${isChosen ? `Rank #${chosenRank} Selected Location` : 'Unselected Candidate Site'}
           </strong><br/>
           <strong>${cand.name}</strong><br/>
-          <span>Suitability Score: <strong>${cand.composite_score}/100</strong></span><br/>
-          <span>Demand: ${cand.demand_score} • Coverage Lift: +${cand.estimated_coverage_lift}%</span><br/>
-          <span style="color: #2563eb; font-weight: 600;">Suggested: ${cand.suggested_config || '4x 120kW Fast Hub'}</span>
+          <span>Suitability Score: <strong>${scored.composite_score}/100</strong></span><br/>
+          <span>Demand: ${cand.demand_score} • Gap: ${cand.coverage_gap_score} • Grid: ${cand.grid_fit_score}</span><br/>
+          <span style="color: #2563eb; font-weight: 600;">${cand.suggested_config || '4x 120kW Fast Hub'}</span>
         </div>
       `);
 
@@ -312,19 +468,19 @@ export default function SimpleProjectDashboard() {
       });
       marker.addTo(markersLayerRef.current);
 
-      // Add Coverage circle for recommended stations
-      if (isChosen) {
+      // Add 2.5km Coverage radius for recommended stations
+      if (showCoverageCircles && isChosen) {
         L.circle([cand.lat, cand.lng], {
           radius: 2500,
-          color: '#2563eb',
-          weight: 1.5,
+          color: isFocus ? '#1d4ed8' : '#2563eb',
+          weight: isFocus ? 2 : 1.5,
           fillColor: '#3b82f6',
-          fillOpacity: 0.12
+          fillOpacity: isFocus ? 0.16 : 0.10
         }).addTo(markersLayerRef.current);
       }
     });
 
-  }, [cityData, optimizationResult, selectedCandidate, selectedStationId, mapReady]);
+  }, [cityData, optimizationResult, selectedCandidate, selectedStationId, mapReady, showDemandZones, showCoverageCircles]);
 
   return (
     <div className="min-h-screen bg-[#f8fafc] text-slate-800 font-sans flex flex-col antialiased">
@@ -336,11 +492,16 @@ export default function SimpleProjectDashboard() {
               ⚡
             </div>
             <div>
-              <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
-                EV Charging Infrastructure & Smart Grid Management System
-              </h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
+                  VoltGrid AI
+                </h1>
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200/80">
+                  Edge AI · IoT · Smart Grid
+                </span>
+              </div>
               <p className="text-xs text-slate-500 font-medium">
-                Geospatial Station Placement, Dynamic Power Balancing & Battery Swapping (BSS)
+                Geo-Sited EV Infrastructure &amp; Edge-AI Smart Grid Control
               </p>
             </div>
           </div>
@@ -355,7 +516,7 @@ export default function SimpleProjectDashboard() {
             >
               {CITIES_LIST.map(city => (
                 <option key={city.id} value={city.id}>
-                  {city.name} ({city.candidateSites?.length || 8} Candidates, {city.existingStations?.length || 12} Existing)
+                  {city.name} ({city.candidatesCount || 8} Candidates, {city.stationsCount || 12} Existing)
                 </option>
               ))}
             </select>
@@ -363,8 +524,8 @@ export default function SimpleProjectDashboard() {
         </div>
 
         {/* Navigation Tabs Bar */}
-        <div className="bg-slate-100/70 border-t border-slate-200/70 px-4 sm:px-6">
-          <div className="max-w-7xl mx-auto flex items-center gap-1.5 overflow-x-auto py-2 scrollbar-none">
+        <div className="bg-slate-100/70 border-t border-slate-200/70 px-4 sm:px-6 overflow-x-auto">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center gap-1.5 py-2">
             {[
               { id: 'map', label: '📍 Interactive Map & Placement', desc: 'Google Map & Station Budget' },
               { id: 'directory', label: '📋 All Locations Directory', desc: '8 Candidates & 12 Existing' },
@@ -395,170 +556,554 @@ export default function SimpleProjectDashboard() {
         {/* ============================================================== */}
         {/* TAB 1: INTERACTIVE MAP & PLACEMENT OPTIMIZATION                */}
         {/* ============================================================== */}
-        {activeTab === 'map' && (
+        {activeTab === 'map' && (() => {
+          const effectiveStationCount = optimizationResult.stationCount;
+          const inspSite = selectedExistingStation || selectedCandidate;
+          const isInspCandidate = !selectedExistingStation && Boolean(selectedCandidate);
+          const inspRankIdx = isInspCandidate
+            ? rankedCandidateRows.findIndex((c) => c.id === inspSite?.id)
+            : -1;
+          const inspIsChosen = isInspCandidate && inspRankIdx >= 0 && inspRankIdx < effectiveStationCount;
+          const nearestOperational = inspSite ? getNearestExisting(inspSite.lat, inspSite.lng) : null;
+          const scoreBars = isInspCandidate && inspSite ? [
+            { label: 'EV Demand Density', key: 'demand', value: inspSite.demand_score ?? 0, barClass: 'bg-blue-600' },
+            { label: 'Coverage Gap Void', key: 'coverageGap', value: inspSite.coverage_gap_score ?? 0, barClass: 'bg-amber-500' },
+            { label: 'Road Accessibility', key: 'accessibility', value: inspSite.accessibility_score ?? 0, barClass: 'bg-indigo-600' },
+            { label: 'Grid Substation Fit', key: 'gridFit', value: inspSite.grid_fit_score ?? inspSite.grid_score ?? 85, barClass: 'bg-emerald-600' },
+            { label: 'Predicted Utilization', key: 'utilization', value: inspSite.utilization_score ?? 0, barClass: 'bg-purple-600' },
+          ] : [];
+
+          const weightPills = activeObjective?.weights ? [
+            { label: 'Demand', val: Math.round((activeObjective.weights.demand || 0) * 100) },
+            { label: 'Gap', val: Math.round((activeObjective.weights.coverageGap || 0) * 100) },
+            { label: 'Access', val: Math.round((activeObjective.weights.accessibility || 0) * 100) },
+            { label: 'Grid', val: Math.round((activeObjective.weights.gridFit || 0) * 100) },
+            { label: 'Util', val: Math.round((activeObjective.weights.utilization || 0) * 100) },
+          ] : [];
+
+          return (
           <div className="space-y-4">
-            {/* Direct Answer & Explanation Box for the User's Doubt */}
-            <div className="bg-gradient-to-r from-blue-50/90 via-sky-50/40 to-slate-50/80 border border-blue-200/70 rounded-2xl p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="flex items-start gap-3">
-                <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold text-sm flex-shrink-0 mt-0.5 shadow-sm">
-                  💡
+            {/* Geospatial Optimization Header & Budget Bar */}
+            <div className="bg-gradient-to-r from-blue-50/90 via-sky-50/50 to-slate-50 border border-blue-200/80 rounded-2xl p-4 shadow-sm space-y-3">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center flex-shrink-0 shadow-sm">
+                    <MapPin className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-bold text-slate-900">
+                        Geospatial EV Station Siting — {cityData.name} Network Expansion
+                      </h3>
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 border border-blue-200">
+                        {cityData.candidateSites.length} Candidates · {cityData.existingStations.length} Operational
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      Evaluates all <strong>{cityData.candidateSites.length} candidate expansion corridors</strong> against existing infrastructure and selects the <strong>Top {effectiveStationCount}</strong> sites with minimum overlap and maximum coverage gain.
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="text-sm font-bold text-blue-950">
-                    Why did the map show only 3 stations? (Explanation)
-                  </h3>
-                  <p className="text-xs text-slate-600 leading-relaxed mt-0.5">
-                    There is <strong>no problem</strong>! In EV planning, you define how many new stations you have the budget to build.
-                    The algorithm evaluates <strong>all {cityData.candidateSites.length} candidate expansion locations</strong> across {cityData.name} and recommends the <strong>Top {stationCount}</strong> optimal sites.
-                    You can change the number of stations below from 1 up to {cityData.candidateSites.length} at any time!
-                  </p>
+
+                {/* Station Count Budget Selector */}
+                <div className="flex items-center gap-1 bg-white p-1.5 rounded-xl border border-blue-200/80 shadow-sm flex-shrink-0 self-start lg:self-center">
+                  <span className="text-[11px] font-bold text-slate-600 px-2">Budget (Stations):</span>
+                  {Array.from({ length: cityData.candidateSites.length }, (_, i) => i + 1).map(count => (
+                    <button
+                      key={count}
+                      onClick={() => setStationCount(count)}
+                      className={`w-7 h-7 rounded-lg font-bold text-xs transition-colors ${
+                        effectiveStationCount === count
+                          ? 'bg-blue-600 text-white shadow-sm'
+                          : 'text-slate-600 hover:bg-slate-100 hover:text-blue-700'
+                      }`}
+                    >
+                      {count}
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              {/* Station Count Selector Buttons */}
-              <div className="flex items-center gap-1 bg-white/90 p-1 rounded-xl border border-blue-200/80 shadow-sm flex-shrink-0">
-                <span className="text-xs font-bold text-slate-600 px-2">Set Budget:</span>
-                {[1, 2, 3, 4, 5, 6, 7, 8].map(count => (
-                  <button
-                    key={count}
-                    onClick={() => setStationCount(count)}
-                    className={`w-7 h-7 rounded-lg font-bold text-xs transition-colors ${
-                      stationCount === count
-                        ? 'bg-blue-600 text-white shadow-sm'
-                        : 'text-slate-600 hover:bg-slate-100 hover:text-blue-700'
-                    }`}
-                  >
-                    {count}
-                  </button>
-                ))}
+              {/* Before -> After City Impact KPI Strip + Objective Weight Breakdown */}
+              <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 pt-2 border-t border-blue-200/50">
+                <div className="bg-white/95 rounded-xl p-2.5 border border-slate-200/80 shadow-sm">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Network Coverage</div>
+                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                    <span className="text-xs font-semibold text-slate-400 line-through">{optimizationResult.metrics.before.coverage}%</span>
+                    <span className="text-base font-extrabold text-emerald-700">{optimizationResult.metrics.after.coverage}%</span>
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      +{optimizationResult.metrics.impact.coverageLift}%
+                    </span>
+                  </div>
+                </div>
+
+                <div className="bg-white/95 rounded-xl p-2.5 border border-slate-200/80 shadow-sm">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Demand Served</div>
+                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                    <span className="text-xs font-semibold text-slate-400">{optimizationResult.metrics.before.demandServed}%</span>
+                    <span className="text-slate-400 text-xs">→</span>
+                    <span className="text-base font-extrabold text-blue-700">{optimizationResult.metrics.after.demandServed}%</span>
+                  </div>
+                </div>
+
+                <div className="bg-white/95 rounded-xl p-2.5 border border-slate-200/80 shadow-sm">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">New Fast Plugs</div>
+                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                    <span className="text-base font-extrabold text-slate-900">+{optimizationResult.metrics.impact.totalNewFastPlugs} Plugs</span>
+                    <span className="text-[10px] font-semibold text-slate-500">
+                      ({optimizationResult.metrics.after.totalStations} hubs total)
+                    </span>
+                  </div>
+                </div>
+
+                <div className="bg-white/95 rounded-xl p-2.5 border border-slate-200/80 shadow-sm">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Avg Site Score</div>
+                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                    <span className="text-base font-extrabold text-indigo-700">{optimizationResult.metrics.impact.avgCandidateScore}/100</span>
+                    <span className="text-[10px] font-semibold text-slate-500">
+                      ~{optimizationResult.metrics.impact.estDailySessionsPerStation} sess/day
+                    </span>
+                  </div>
+                </div>
+
+                <div className="col-span-2 lg:col-span-1 bg-white/95 rounded-xl p-2.5 border border-slate-200/80 shadow-sm">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Active Weights</div>
+                  <div className="flex flex-wrap gap-1">
+                    {weightPills.map((w) => (
+                      <span
+                        key={w.label}
+                        className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200/70"
+                      >
+                        {w.label} {w.val}%
+                      </span>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
 
-            {/* Controls Bar */}
+            {/* Controls Bar: Goal, Layer Toggles, Map Provider */}
             <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-slate-700">Optimization Goal:</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-bold text-slate-700 flex items-center gap-1">
+                  <Sliders className="w-3.5 h-3.5 text-blue-600" />
+                  Optimization Goal:
+                </span>
                 <select
                   value={objectiveId}
                   onChange={(e) => setObjectiveId(e.target.value)}
                   className="bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-lg px-3 py-1.5 font-semibold text-slate-700 cursor-pointer transition-colors shadow-sm"
                 >
-                  <option value="max_coverage">Maximize Network Coverage (Fill Coverage Voids)</option>
+                  <option value="max_coverage">Maximize Network Coverage (Fill Voids)</option>
                   <option value="high_demand">Serve Highest EV Demand Corridors</option>
                   <option value="grid_capacity">High Grid Substation Headroom</option>
+                  <option value="max_utilization">Maximize Charger Utilization & ROI</option>
                   <option value="balanced">Balanced Multi-Criteria Evaluation</option>
                 </select>
               </div>
 
+              {/* Layer Toggles */}
+              <div className="flex flex-wrap items-center gap-1.5 bg-slate-100/80 p-1 rounded-xl border border-slate-200/80">
+                <span className="text-[11px] font-bold text-slate-500 px-1.5 flex items-center gap-1">
+                  <Layers className="w-3.5 h-3.5" />
+                  Layers:
+                </span>
+                <button
+                  onClick={() => setShowDemandZones((v) => !v)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
+                    showDemandZones
+                      ? 'bg-amber-500 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {showDemandZones ? '✓ Demand Zones' : 'Demand Zones'}
+                </button>
+                <button
+                  onClick={() => setShowCoverageCircles((v) => !v)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
+                    showCoverageCircles
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {showCoverageCircles ? '✓ 2.5 km Radii' : '2.5 km Radii'}
+                </button>
+              </div>
+
               {/* Map Provider Selector */}
-              <div className="flex items-center gap-1 bg-slate-100/80 p-1 rounded-xl border border-slate-200/80">
+              <div className="flex flex-wrap items-center gap-1 bg-slate-100/80 p-1 rounded-xl border border-slate-200/80">
                 <span className="text-[11px] font-bold text-slate-500 px-1.5">Map View:</span>
                 <button
                   onClick={() => setBaseMap('google_roadmap')}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${baseMap === 'google_roadmap' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
                 >
-                  🗺️ Google Road
+                  Road
                 </button>
                 <button
                   onClick={() => setBaseMap('google_hybrid')}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${baseMap === 'google_hybrid' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
                 >
-                  🛰️ Satellite
+                  Satellite
                 </button>
                 <button
                   onClick={() => setBaseMap('google_traffic')}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${baseMap === 'google_traffic' ? 'bg-rose-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
                 >
-                  🚦 Traffic
+                  Traffic
                 </button>
                 <button
                   onClick={() => setBaseMap('dark')}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${baseMap === 'dark' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
                 >
-                  🌙 Dark
+                  Dark
                 </button>
-              </div>
-
-              {/* Legend Summary */}
-              <div className="flex items-center gap-3 text-slate-600 text-[11px]">
-                <span className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block shadow-sm" />
-                  <strong>Top {stationCount} Recommended</strong>
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-slate-400 inline-block" />
-                  <span>Other Candidates</span>
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block shadow-sm" />
-                  <span>{cityData.existingStations.length} Operational</span>
-                </span>
               </div>
             </div>
 
-            {/* The Google Map Container */}
-            <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-sm relative h-[530px]">
-              <div ref={mapContainerRef} className="w-full h-full" />
+            {/* Map (8 cols) + Engineering Site Inspector (4 cols) */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+              <div className="lg:col-span-8 bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-sm relative h-[520px]">
+                <div ref={mapContainerRef} className="w-full h-full" />
+                {/* Floating Map Legend */}
+                <div className="absolute bottom-3 left-3 z-[400] bg-white/95 backdrop-blur-sm border border-slate-200/90 rounded-xl px-3 py-2 shadow-md flex flex-wrap items-center gap-3 text-[11px] text-slate-700">
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block shadow-sm" />
+                    <strong>Top {effectiveStationCount} Selected</strong>
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-slate-400 inline-block" />
+                    <span>Remaining Candidates</span>
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block shadow-sm" />
+                    <span>{cityData.existingStations.length} Operational</span>
+                  </span>
+                  {showDemandZones && (
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-amber-500/70 border border-amber-600 inline-block" />
+                      <span>Underserved Demand Zone</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Site Engineering Inspector Panel */}
+              <div className="lg:col-span-4 bg-white border border-slate-200/90 rounded-2xl p-4 shadow-sm flex flex-col justify-between space-y-3 h-auto lg:h-[520px] overflow-y-auto">
+                {inspSite ? (
+                  <>
+                    <div className="space-y-3">
+                      <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                            {isInspCandidate ? (
+                              <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                                inspIsChosen
+                                  ? 'bg-blue-600 text-white shadow-sm'
+                                  : 'bg-slate-200 text-slate-700'
+                              }`}>
+                                {inspIsChosen ? `Rank #${inspRankIdx + 1} Selected` : `Candidate Rank #${inspRankIdx + 1}`}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-600 text-white shadow-sm">
+                                Operational Hub
+                              </span>
+                            )}
+                            {inspSite.zone && (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                                {inspSite.zone}
+                              </span>
+                            )}
+                          </div>
+                          <h4 className="text-sm font-extrabold text-slate-900 leading-snug">{inspSite.name}</h4>
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            {inspSite.address || `${inspSite.lat?.toFixed(4)}, ${inspSite.lng?.toFixed(4)}`}
+                          </p>
+                        </div>
+
+                        {isInspCandidate ? (
+                          <div className="text-right flex-shrink-0 bg-blue-50 border border-blue-200/80 rounded-xl px-2.5 py-1.5">
+                            <div className="text-[10px] font-bold uppercase text-blue-600">Score</div>
+                            <div className="text-lg font-extrabold text-blue-700 leading-tight">{inspSite.composite_score}</div>
+                          </div>
+                        ) : (
+                          <div className="text-right flex-shrink-0 bg-emerald-50 border border-emerald-200/80 rounded-xl px-2.5 py-1.5">
+                            <div className="text-[10px] font-bold uppercase text-emerald-600">Output</div>
+                            <div className="text-sm font-extrabold text-emerald-700 leading-tight">{inspSite.power_kw} kW</div>
+                          </div>
+                        )}
+                      </div>
+
+                      {isInspCandidate ? (
+                        <>
+                          {/* 5 Multi-Criteria Score Breakdown */}
+                          <div className="space-y-2">
+                            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center justify-between">
+                              <span>5-Factor Siting Breakdown</span>
+                              <span className="text-emerald-700 font-bold">
+                                +{inspSite.marginalLift ?? inspSite.estimated_coverage_lift ?? 0}% Marginal Lift
+                              </span>
+                            </div>
+                            {scoreBars.map((bar) => (
+                              <div key={bar.key} className="space-y-0.5">
+                                <div className="flex justify-between text-[11px]">
+                                  <span className="font-semibold text-slate-700">{bar.label}</span>
+                                  <span className="font-mono font-bold text-slate-800">{bar.value}/100</span>
+                                </div>
+                                <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full ${bar.barClass}`}
+                                    style={{ width: `${Math.min(100, Math.max(0, bar.value))}%` }}
+                                  />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Hardware & Nearest Station Proximity */}
+                          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 text-[11px]">
+                            <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
+                              <span className="text-[10px] font-bold uppercase text-slate-400 block">Suggested Config</span>
+                              <strong className="text-slate-800">{inspSite.suggested_config || '4x 120kW DC Fast'}</strong>
+                            </div>
+                            <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
+                              <span className="text-[10px] font-bold uppercase text-slate-400 block">Nearest Existing Hub</span>
+                              <strong className="text-slate-800">
+                                {nearestOperational?.km != null ? `${nearestOperational.km} km away` : 'N/A'}
+                              </strong>
+                              {nearestOperational?.station && (
+                                <span className="text-[10px] text-slate-500 block truncate">
+                                  {nearestOperational.station.name}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Engineering Selection Reasons */}
+                          {Array.isArray(inspSite.reasons) && inspSite.reasons.length > 0 && (
+                            <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                Why This Site Ranks Here
+                              </div>
+                              <ul className="space-y-1">
+                                {inspSite.reasons.slice(0, 4).map((reason, rIdx) => (
+                                  <li key={rIdx} className="text-[11px] text-slate-600 flex items-start gap-1.5">
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0 mt-0.5" />
+                                    <span>{reason}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+
+                          {/* Nearby Amenities */}
+                          {Array.isArray(inspSite.nearby_amenities) && inspSite.nearby_amenities.length > 0 && (
+                            <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                Nearby Driver Amenities
+                              </div>
+                              <div className="flex flex-wrap gap-1">
+                                {inspSite.nearby_amenities.map((amenity, aIdx) => (
+                                  <span
+                                    key={aIdx}
+                                    className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200/70"
+                                  >
+                                    {amenity}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <div className="space-y-3 text-xs">
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
+                              <span className="text-[10px] font-bold uppercase text-slate-400 block">Operator</span>
+                              <strong className="text-slate-800">{inspSite.operator || 'Public Network'}</strong>
+                            </div>
+                            <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
+                              <span className="text-[10px] font-bold uppercase text-slate-400 block">Charging Ports</span>
+                              <strong className="text-slate-800">{inspSite.ports || inspSite.fast_plugs || 4} Active Ports</strong>
+                            </div>
+                          </div>
+                          <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
+                            <span className="text-[10px] font-bold uppercase text-slate-400 block">Charger Specification</span>
+                            <strong className="text-slate-800">
+                              {inspSite.charger_type || inspSite.connectors?.join(', ') || 'DC Fast (CCS2)'}
+                            </strong>
+                          </div>
+                          <p className="text-[11px] text-slate-600 leading-relaxed bg-emerald-50/70 border border-emerald-200/70 rounded-xl p-2.5">
+                            Operational baseline hub factored into coverage-void penalties so candidate expansions avoid redundant clustering within 2.5 km.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Edge AI Hardware Link Note */}
+                    <div className="pt-2.5 border-t border-slate-100 text-[11px] bg-blue-50/60 border border-blue-100 rounded-xl p-2.5 text-slate-700">
+                      <span className="font-bold text-blue-800 flex items-center gap-1">
+                        <Cpu className="w-3.5 h-3.5 text-blue-600" />
+                        Edge AI Multi-Bay Deployment Ready
+                      </span>
+                      <span className="text-[10px] text-slate-600 block mt-0.5">
+                        Deploying our Dual-Bay Edge AI Load Balancer at recommended hubs eliminates unnecessary transformer upgrades by dynamically splitting power across Bays 1 & 2.
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-xs text-slate-500 text-center py-10">
+                    Click any candidate or operational marker on the map to inspect engineering metrics.
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Recommended Stations Summary Cards Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {optimizationResult.selectedCandidates.map((cand, idx) => (
-                <div
-                  key={cand.id}
-                  onClick={() => setSelectedCandidateId(cand.id)}
-                  className={`p-4 rounded-2xl border transition-all cursor-pointer ${
-                    selectedCandidate?.id === cand.id
-                      ? 'bg-gradient-to-b from-blue-50/60 to-white border-2 border-blue-500 shadow-md ring-2 ring-blue-500/10'
-                      : 'bg-white border-slate-200/90 hover:border-slate-300 hover:shadow-sm'
-                  }`}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Top {optimizationResult.selectedCandidates.length} Selected Locations ({activeObjective?.name})
+                </h4>
+                <button
+                  onClick={() => setActiveTab('directory')}
+                  className="text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1"
                 >
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="bg-blue-600 text-white text-[10px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-full shadow-sm">
-                      Rank #{idx + 1} Selected
-                    </span>
-                    <span className="text-xs font-mono font-bold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200/70">
-                      Score: {cand.composite_score}/100
-                    </span>
-                  </div>
-                  <h4 className="text-sm font-bold text-slate-900">{cand.name}</h4>
-                  <p className="text-xs text-slate-500 mt-1">{cand.address || cand.zone}</p>
-                  
-                  <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-2 gap-2 text-[11px]">
-                    <div>
-                      <span className="text-slate-400 block text-[10px]">Coverage Gain</span>
-                      <strong className="text-emerald-700 font-bold">+{cand.estimated_coverage_lift}% Lift</strong>
+                  Compare All {cityData.candidateSites.length} Sites in Directory
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                {optimizationResult.selectedCandidates.map((cand, idx) => (
+                  <div
+                    key={cand.id}
+                    onClick={() => focusSiteOnMap(cand, true)}
+                    className={`p-4 rounded-2xl border transition-all cursor-pointer ${
+                      !selectedExistingStation && selectedCandidate?.id === cand.id
+                        ? 'bg-gradient-to-b from-blue-50/70 to-white border-2 border-blue-500 shadow-md ring-2 ring-blue-500/10'
+                        : 'bg-white border-slate-200/90 hover:border-slate-300 hover:shadow-sm'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="bg-blue-600 text-white text-[10px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-full shadow-sm">
+                        Rank #{idx + 1} Selected
+                      </span>
+                      <span className="text-xs font-mono font-bold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200/70">
+                        Score: {cand.composite_score}/100
+                      </span>
                     </div>
-                    <div>
-                      <span className="text-slate-400 block text-[10px]">Fast Plugs</span>
-                      <strong className="text-slate-800 font-semibold">{cand.suggested_config || '4x 120kW DC'}</strong>
+                    <h4 className="text-sm font-bold text-slate-900">{cand.name}</h4>
+                    <p className="text-xs text-slate-500 mt-1 line-clamp-1">{cand.address || cand.zone}</p>
+
+                    <div className="mt-3 pt-2.5 border-t border-slate-100 grid grid-cols-3 gap-2 text-[11px]">
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">Marginal Lift</span>
+                        <strong className="text-emerald-700 font-bold">+{cand.marginalLift ?? cand.estimated_coverage_lift}%</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">Grid Score</span>
+                        <strong className="text-slate-800 font-semibold">{cand.grid_fit_score ?? cand.grid_score ?? 85}/100</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">Fast Plugs</span>
+                        <strong className="text-slate-800 font-semibold">{cand.suggested_config || '4x 120kW DC'}</strong>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* ============================================================== */}
-        {/* TAB 2: ALL LOCATIONS DIRECTORY (8 CANDIDATES + 12 EXISTING)     */}
+        {/* TAB 2: ALL LOCATIONS DIRECTORY (RANKED CANDIDATES + EXISTING)  */}
         {/* ============================================================== */}
-        {activeTab === 'directory' && (
+        {activeTab === 'directory' && (() => {
+          const searchLower = directorySearch.trim().toLowerCase();
+          const filteredCandidates = rankedCandidateRows.filter((cand) => {
+            if (directoryFilter === 'selected' && !cand.isChosen) return false;
+            if (directoryFilter === 'remaining' && cand.isChosen) return false;
+            if (!searchLower) return true;
+            return (
+              cand.name?.toLowerCase().includes(searchLower) ||
+              cand.address?.toLowerCase().includes(searchLower) ||
+              cand.zone?.toLowerCase().includes(searchLower)
+            );
+          });
+          const filteredExisting = cityData.existingStations.filter((stn) => {
+            if (!searchLower) return true;
+            return (
+              stn.name?.toLowerCase().includes(searchLower) ||
+              stn.operator?.toLowerCase().includes(searchLower) ||
+              stn.address?.toLowerCase().includes(searchLower)
+            );
+          });
+
+          return (
           <div className="space-y-6">
+            {/* Search & Filter Toolbar */}
+            <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+                <input
+                  type="text"
+                  value={directorySearch}
+                  onChange={(e) => setDirectorySearch(e.target.value)}
+                  placeholder={`Search stations, corridors, or operators in ${cityData.name}...`}
+                  className="w-full sm:w-80 bg-slate-50 border border-slate-200 focus:border-blue-500 focus:bg-white rounded-xl px-3 py-1.5 text-xs font-medium text-slate-800 outline-none transition-colors"
+                />
+                {directorySearch && (
+                  <button
+                    onClick={() => setDirectorySearch('')}
+                    className="px-2 py-1 text-[11px] font-bold text-slate-500 hover:text-slate-800 bg-slate-100 rounded-lg"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 bg-slate-100/80 p-1 rounded-xl border border-slate-200/80">
+                <button
+                  onClick={() => setDirectoryFilter('all')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
+                    directoryFilter === 'all' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  All ({rankedCandidateRows.length})
+                </button>
+                <button
+                  onClick={() => setDirectoryFilter('selected')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
+                    directoryFilter === 'selected' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Top {optimizationResult.stationCount} Selected
+                </button>
+                <button
+                  onClick={() => setDirectoryFilter('remaining')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
+                    directoryFilter === 'remaining' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Remaining ({Math.max(0, rankedCandidateRows.length - optimizationResult.stationCount)})
+                </button>
+              </div>
+            </div>
+
             {/* Candidate Expansion Locations Table */}
             <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-sm space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
                 <div>
                   <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                     <MapPin className="w-5 h-5 text-blue-600" />
-                    Candidate Expansion Locations ({cityData.candidateSites.length} Sites Ranked)
+                    Candidate Expansion Locations ({filteredCandidates.length} of {rankedCandidateRows.length} Ranked)
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Evaluated across Population Density, Road Accessibility, Charging Gap, and Grid Headroom
+                    Dynamically sorted by <strong>{activeObjective?.name}</strong> — Target Selection: Top {optimizationResult.stationCount}
                   </p>
                 </div>
                 <span className="text-xs bg-blue-50 text-blue-700 font-bold px-3 py-1 rounded-full border border-blue-100 shadow-sm">
-                  Target Selection: Top {stationCount}
+                  Goal: {activeObjective?.name}
                 </span>
               </div>
 
@@ -568,41 +1113,47 @@ export default function SimpleProjectDashboard() {
                     <tr>
                       <th className="p-3.5">Rank / Status</th>
                       <th className="p-3.5">Location Name</th>
-                      <th className="p-3.5">Demand Index</th>
+                      <th className="p-3.5">Demand</th>
                       <th className="p-3.5">Coverage Gap</th>
-                      <th className="p-3.5">Grid Headroom</th>
+                      <th className="p-3.5">Grid Fit</th>
+                      <th className="p-3.5">Nearest Existing</th>
                       <th className="p-3.5">Composite Score</th>
                       <th className="p-3.5">Suggested Config</th>
                       <th className="p-3.5 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {cityData.candidateSites.map((cand, idx) => {
-                      const isChosen = idx < stationCount;
+                    {filteredCandidates.map((cand) => {
+                      const nearest = getNearestExisting(cand.lat, cand.lng);
                       return (
-                        <tr key={cand.id} className={isChosen ? 'bg-blue-50/30 hover:bg-blue-50/60 transition-colors' : 'hover:bg-slate-50/80 transition-colors'}>
-                          <td className="p-3.5 font-semibold">
-                            {isChosen ? (
+                        <tr key={cand.id} className={cand.isChosen ? 'bg-blue-50/35 hover:bg-blue-50/60 transition-colors' : 'hover:bg-slate-50/80 transition-colors'}>
+                          <td className="p-3.5 font-semibold whitespace-nowrap">
+                            {cand.isChosen ? (
                               <span className="inline-flex items-center gap-1 bg-blue-600 text-white font-bold px-2.5 py-0.5 rounded-full text-[11px] shadow-sm">
                                 <CheckCircle2 className="w-3 h-3" />
-                                Recommended #{idx + 1}
+                                Recommended #{cand.finalRank}
                               </span>
                             ) : (
-                              <span className="text-slate-400 font-mono text-[11px]">Rank #{idx + 1}</span>
+                              <span className="text-slate-500 font-mono text-[11px]">Rank #{cand.finalRank}</span>
                             )}
                           </td>
-                          <td className="p-3.5 font-bold text-slate-900">{cand.name}</td>
+                          <td className="p-3.5">
+                            <div className="font-bold text-slate-900">{cand.name}</div>
+                            {(cand.address || cand.zone) && (
+                              <div className="text-[10px] text-slate-500">{cand.address || cand.zone}</div>
+                            )}
+                          </td>
                           <td className="p-3.5 font-mono font-medium text-slate-700">{cand.demand_score}/100</td>
                           <td className="p-3.5 font-mono font-medium text-slate-700">{cand.coverage_gap_score}/100</td>
                           <td className="p-3.5 font-mono font-medium text-slate-700">{cand.grid_fit_score || cand.grid_score || 86}/100</td>
+                          <td className="p-3.5 font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                            {nearest?.km != null ? `${nearest.km} km` : 'N/A'}
+                          </td>
                           <td className="p-3.5 font-mono font-bold text-blue-600">{cand.composite_score}/100</td>
-                          <td className="p-3.5 text-slate-600 font-medium">{cand.suggested_config || '4x 120kW DC Fast'}</td>
-                          <td className="p-3.5 text-right">
+                          <td className="p-3.5 text-slate-600 font-medium whitespace-nowrap">{cand.suggested_config || '4x 120kW DC Fast'}</td>
+                          <td className="p-3.5 text-right whitespace-nowrap">
                             <button
-                              onClick={() => {
-                                setSelectedCandidateId(cand.id);
-                                setActiveTab('map');
-                              }}
+                              onClick={() => focusSiteOnMap(cand, true)}
                               className="px-3 py-1 bg-blue-50 hover:bg-blue-600 hover:text-white text-blue-700 rounded-lg font-bold text-[11px] transition-colors shadow-sm"
                             >
                               View on Map →
@@ -611,6 +1162,13 @@ export default function SimpleProjectDashboard() {
                         </tr>
                       );
                     })}
+                    {filteredCandidates.length === 0 && (
+                      <tr>
+                        <td colSpan={9} className="p-6 text-center text-slate-500">
+                          No candidate locations match your current search/filter.
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -618,11 +1176,11 @@ export default function SimpleProjectDashboard() {
 
             {/* Operational Stations Directory Table */}
             <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-sm space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
                 <div>
                   <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                     <Zap className="w-5 h-5 text-emerald-600" />
-                    Operational Charging Stations Directory ({cityData.existingStations.length} Active Hubs)
+                    Operational Charging Stations Directory ({filteredExisting.length} of {cityData.existingStations.length} Active Hubs)
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
                     Currently active public and private charging stations across {cityData.name}
@@ -643,11 +1201,12 @@ export default function SimpleProjectDashboard() {
                       <th className="p-3.5">Charging Ports</th>
                       <th className="p-3.5">Max Power</th>
                       <th className="p-3.5">Charger Specification</th>
-                      <th className="p-3.5">Operational Status</th>
+                      <th className="p-3.5">Status</th>
+                      <th className="p-3.5 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {cityData.existingStations.map((stn, idx) => (
+                    {filteredExisting.map((stn, idx) => (
                       <tr key={stn.id} className="hover:bg-slate-50/80 transition-colors">
                         <td className="p-3.5 font-mono text-slate-400">{idx + 1}</td>
                         <td className="p-3.5 font-bold text-slate-900">{stn.name}</td>
@@ -655,24 +1214,213 @@ export default function SimpleProjectDashboard() {
                         <td className="p-3.5 font-mono font-bold text-slate-800">{stn.ports || stn.fast_plugs || 4} Ports</td>
                         <td className="p-3.5 font-mono font-bold text-emerald-600">{stn.power_kw} kW</td>
                         <td className="p-3.5 text-slate-500">{stn.charger_type || stn.connectors?.join(', ') || 'DC Fast (CCS2)'}</td>
-                        <td className="p-3.5">
+                        <td className="p-3.5 whitespace-nowrap">
                           <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 font-bold px-2.5 py-0.5 rounded-full text-[11px] border border-emerald-100">
                             ● Active 24/7
                           </span>
                         </td>
+                        <td className="p-3.5 text-right whitespace-nowrap">
+                          <button
+                            onClick={() => focusSiteOnMap(stn, false)}
+                            className="px-3 py-1 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-700 rounded-lg font-bold text-[11px] transition-colors shadow-sm"
+                          >
+                            View on Map →
+                          </button>
+                        </td>
                       </tr>
                     ))}
+                    {filteredExisting.length === 0 && (
+                      <tr>
+                        <td colSpan={8} className="p-6 text-center text-slate-500">
+                          No operational stations match your search query.
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* ============================================================== */}
-        {/* TAB 3: IOT HARDWARE SENSORS, THINGSBOARD & EMERGENCY BREAKER   */}
+        {/* TAB 3: LIVE DUAL-BAY IOT HARDWARE MONITOR (ZERO DEMO DATA)     */}
         {/* ============================================================== */}
-        {activeTab === 'hardware' && (
+        {activeTab === 'hardware' && (() => {
+          const b1Online = isLiveActive && tbStatus === 'CONNECTED' && Boolean(tbLiveMetrics);
+          const b2Online = isLiveActive && tbBay2Connected && Boolean(tbBay2Metrics);
+          const totalStationW = Math.round((b1Online ? (tbLiveMetrics.powerWatts ?? 0) : 0) + (b2Online ? (tbBay2Metrics.powerWatts ?? 0) : 0));
+          const totalWh = ((b1Online ? (tbLiveMetrics.energyWh ?? 0) : 0) + (b2Online ? (tbBay2Metrics.energyWh ?? 0) : 0)).toFixed(2);
+          const totalCost = ((b1Online ? (tbLiveMetrics.sessionCostINR ?? 0) : 0) + (b2Online ? (tbBay2Metrics.sessionCostINR ?? 0) : 0)).toFixed(2);
+          const stationMaxW = 3000;
+          const activeBayCount = (b1Online && tbLiveMetrics.bayStatus === 'CHARGING' ? 1 : 0) + (b2Online && tbBay2Metrics.bayStatus === 'CHARGING' ? 1 : 0);
+
+          const renderHardwareBayCard = (title, subtitle, online, m, accent) => {
+            const isCharging = online && m?.bayStatus === 'CHARGING';
+            const throttle = m?.throttleLevel ?? 100;
+            const decision = m?.loadDecision || m?.bayStatus || 'OFFLINE';
+            const isRedSolid = isCharging && (throttle <= 50 || decision === 'DEFER');
+            const isRedBlink = isCharging && !isRedSolid && throttle < 100;
+            const isGreen = isCharging && !isRedSolid && !isRedBlink;
+            const currentPct = online && m?.current !== null ? Math.min(100, Math.round((m.current / 16) * 100)) : 0;
+
+            return (
+              <div
+                key={title}
+                className={`rounded-2xl p-5 border shadow-sm space-y-4 transition-all ${
+                  !online
+                    ? 'bg-slate-50/70 border-slate-200/80'
+                    : accent === 'blue'
+                      ? 'bg-gradient-to-br from-white via-blue-50/30 to-emerald-50/30 border-blue-200'
+                      : 'bg-gradient-to-br from-white via-indigo-50/30 to-purple-50/30 border-indigo-200'
+                }`}
+              >
+                {/* Bay Header */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200/80">
+                  <div>
+                    <h4 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                      <span className={`w-2.5 h-2.5 rounded-full ${
+                        !online ? 'bg-slate-300' : isCharging ? 'bg-emerald-500 animate-pulse' : 'bg-blue-400'
+                      }`} />
+                      {title}
+                    </h4>
+                    <span className="text-[11px] font-mono text-slate-500">{subtitle}</span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                      !online
+                        ? 'bg-slate-200 text-slate-600'
+                        : isCharging
+                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                          : 'bg-slate-100 text-slate-700 border border-slate-200'
+                    }`}>
+                      {online ? (m.bayStatus || 'ONLINE') : 'NOT CONNECTED'}
+                    </span>
+
+                    {online && (
+                      <span className={`px-2.5 py-1 rounded-full text-[11px] font-mono font-bold border ${
+                        isRedSolid ? 'bg-rose-100 text-rose-800 border-rose-200'
+                          : isRedBlink ? 'bg-amber-100 text-amber-800 border-amber-200'
+                          : isGreen ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          : 'bg-white text-slate-700 border-slate-200'
+                      }`}>
+                        {decision} ({throttle}%)
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Live Hardware LED & Relay Mirror */}
+                <div className="bg-white/90 rounded-xl px-3.5 py-2.5 border border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className={`w-3 h-3 rounded-full border ${
+                      !online ? 'bg-slate-200 border-slate-300'
+                        : isRedSolid ? 'bg-rose-600 border-rose-700 shadow-[0_0_8px_rgba(225,29,72,0.7)]'
+                        : isRedBlink ? 'bg-rose-500 border-rose-600 animate-ping'
+                        : isGreen ? 'bg-emerald-500 border-emerald-600 shadow-[0_0_8px_rgba(16,185,129,0.7)]'
+                        : 'bg-slate-200 border-slate-300'
+                    }`} />
+                    <span className="font-semibold text-slate-700">
+                      {!online ? 'LED & Relay Offline'
+                        : !isCharging ? 'Green/Red LEDs OFF • Relay OPEN'
+                        : isRedSolid ? 'Strong Solid Red LED • Relay 50% / Trip'
+                        : isRedBlink ? 'Blinking Red LED • Relay 70% Cycling'
+                        : 'Green LED Glowing • Relay Solid ON'}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[11px] text-slate-500">
+                    {online && m.bay1SocPct !== null && title.includes('BAY 1') ? `SoC: ${m.bay1SocPct}%`
+                      : online && m.bay2SocPct !== null && title.includes('BAY 2') ? `SoC: ${m.bay2SocPct}%` : 'Live Feed'}
+                  </span>
+                </div>
+
+                {/* Primary 4 Live Metrics */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="bg-white rounded-xl p-3 border border-slate-200/80">
+                    <span className="text-[10px] font-bold uppercase text-slate-400 block">Grid Voltage</span>
+                    <strong className="text-lg font-mono font-bold text-slate-900 mt-0.5 block">
+                      {online && m.voltage !== null ? `${m.voltage} V` : '—'}
+                    </strong>
+                    <span className="text-[10px] text-slate-400">0–250 V range</span>
+                  </div>
+
+                  <div className="bg-white rounded-xl p-3 border border-slate-200/80">
+                    <span className="text-[10px] font-bold uppercase text-slate-400 block">Current Draw</span>
+                    <strong className={`text-lg font-mono font-bold mt-0.5 block ${
+                      online && (m.current ?? 0) > 16 ? 'text-rose-600' : 'text-emerald-700'
+                    }`}>
+                      {online && m.current !== null ? `${m.current} A` : '—'}
+                    </strong>
+                    <div className="w-full bg-slate-100 h-1.5 rounded-full mt-1 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${
+                          online && (m.current ?? 0) > 16 ? 'bg-rose-500' : 'bg-emerald-500'
+                        }`}
+                        style={{ width: `${currentPct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="bg-white rounded-xl p-3 border border-slate-200/80">
+                    <span className="text-[10px] font-bold uppercase text-slate-400 block">Active Power</span>
+                    <strong className="text-lg font-mono font-bold text-blue-700 mt-0.5 block">
+                      {online && m.powerWatts !== null ? `${m.powerWatts} W` : '—'}
+                    </strong>
+                    <span className="text-[10px] text-slate-400">Live V × I</span>
+                  </div>
+
+                  <div className="bg-white rounded-xl p-3 border border-slate-200/80">
+                    <span className="text-[10px] font-bold uppercase text-slate-400 block">Sensor Temp</span>
+                    <strong className={`text-lg font-mono font-bold mt-0.5 block ${
+                      online && (m.temperature ?? 0) > 45 ? 'text-rose-600' : 'text-amber-700'
+                    }`}>
+                      {online && m.temperature !== null ? `${m.temperature} °C` : '—'}
+                    </strong>
+                    <span className="text-[10px] text-slate-400">Cutoff &gt; 45°C</span>
+                  </div>
+                </div>
+
+                {/* Billing & Edge AI Footer */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="bg-white rounded-xl p-3 border border-slate-200/80 flex items-center justify-between">
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-slate-400 block">Session Energy &amp; Tariff</span>
+                      <strong className="text-sm font-mono font-bold text-emerald-700">
+                        {online && m.energyWh !== null ? `${m.energyWh.toFixed(2)} Wh` : '—'}
+                      </strong>
+                    </div>
+                    <div className="text-right font-mono">
+                      <strong className="text-sm text-slate-900 block">
+                        {online && m.sessionCostINR !== null ? `₹${m.sessionCostINR.toFixed(2)}` : '—'}
+                      </strong>
+                      <span className="text-[10px] text-slate-500">
+                        {online ? `@ ₹${m.tariffRateINR ?? 12}/kWh` : 'Off'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="bg-white rounded-xl p-3 border border-slate-200/80 flex items-center justify-between">
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-slate-400 block">On-Chip Edge AI</span>
+                      <strong className="text-sm font-mono font-bold text-purple-700">
+                        {online && m.predictedArrivalProb !== null ? `${Math.round(m.predictedArrivalProb * 100)}% Arrival` : '—'}
+                      </strong>
+                    </div>
+                    <div className="text-right font-mono">
+                      <strong className="text-sm text-slate-900 block">
+                        {online ? `${m.predictedDurationMin ?? 0} min` : '—'}
+                      </strong>
+                      <span className="text-[10px] text-slate-500">Est. Duration</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          };
+
+          return (
           <div className="space-y-6">
             <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-sm space-y-5">
               {/* Header and Controls */}
@@ -680,49 +1428,45 @@ export default function SimpleProjectDashboard() {
                 <div>
                   <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                     <Cpu className="w-5 h-5 text-blue-600" />
-                    Station IoT Hardware Telemetry & Remote Breaker
+                    Dual-Bay IoT Hardware Monitor (BAY 1 &amp; BAY 2)
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Live telemetry from ThingsBoard IoT platform (Potentiometer Voltage, Current Sensor, Temperature, and Cutoff Relay)
+                    Real-time telemetry streamed over ThingsBoard Cloud from your physical ESP32 breadboard and VS Code Wokwi node
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {/* System Circuit Status Badge */}
-                  <span className={`px-3 py-1 rounded-full text-xs font-bold shadow-sm ${
-                    systemStatus === 'ONLINE' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' :
-                    systemStatus === 'STOPPED' ? 'bg-amber-50 text-amber-800 border border-amber-200' :
-                    'bg-rose-50 text-rose-800 border border-rose-200 animate-pulse'
+                  <span className={`px-3 py-1 rounded-full text-xs font-bold border ${
+                    !isLiveActive
+                      ? 'bg-slate-100 text-slate-600 border-slate-200'
+                      : systemStatus === 'TRIPPED'
+                        ? 'bg-rose-50 text-rose-800 border-rose-200 animate-pulse'
+                        : 'bg-emerald-50 text-emerald-800 border-emerald-200'
                   }`}>
-                    System: {systemStatus}
+                    {!isLiveActive ? 'Disconnected' : tbStatus === 'CONNECTED' ? `Live (${activeBayCount}/2 Charging)` : tbStatus}
                   </span>
 
-                  {/* ThingsBoard Connection Toggle */}
                   {!isLiveActive ? (
                     <button
                       onClick={() => {
                         setIsLiveActive(true);
-                        setTbStatus(tbConfig.token || tbConfig.deviceId ? 'CONNECTING' : 'DEMO');
+                        setTbStatus('CONNECTING');
                       }}
-                      className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm flex items-center gap-1.5 transition-all"
+                      className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm flex items-center gap-1.5 transition-all"
                     >
                       <Wifi className="w-3.5 h-3.5" />
-                      Connect ThingsBoard
+                      Connect Live Bays
                     </button>
                   ) : (
                     <button
-                      onClick={() => {
-                        setIsLiveActive(false);
-                        setTbStatus('IDLE');
-                      }}
-                      className="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-all"
+                      onClick={disconnectHardwareFeed}
+                      className="px-3.5 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-all"
                     >
                       <WifiOff className="w-3.5 h-3.5" />
-                      Disconnect Feed
+                      Disconnect
                     </button>
                   )}
 
-                  {/* Settings Modal Button */}
                   <button
                     onClick={() => {
                       setTempConfig({ ...tbConfig });
@@ -735,7 +1479,6 @@ export default function SimpleProjectDashboard() {
                     Configure
                   </button>
 
-                  {/* Toggle Embedded Dashboard if URL configured */}
                   {tbConfig.dashboardUrl && (
                     <button
                       onClick={() => setViewEmbedDashboard(!viewEmbedDashboard)}
@@ -752,29 +1495,34 @@ export default function SimpleProjectDashboard() {
                 </div>
               </div>
 
-              {/* Status Banner */}
-              {isLiveActive && tbStatus === 'CONNECTED' && (
-                <div className="bg-emerald-50/80 border border-emerald-200/80 rounded-xl p-3.5 text-xs text-emerald-900 flex flex-col md:flex-row items-start md:items-center justify-between gap-2 shadow-sm">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
-                    <span className="font-bold">LIVE HARDWARE CONNECTED:</span>
-                    <span>Host: {tbConfig.host}</span>
-                    <span className="text-emerald-700">| Last Synced: {tbLastUpdated || 'Streaming...'}</span>
+              {/* Connection Prompt when Disconnected (Zero fake/demo numbers) */}
+              {!isLiveActive && (
+                <div className="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <h4 className="text-sm font-bold text-slate-900">Hardware Feed Disconnected</h4>
+                    <p className="text-xs text-slate-500">
+                      All meters show <span className="font-mono font-bold">—</span> until live data arrives from your ESP32 breadboard (BAY 1) or VS Code Wokwi (BAY 2).
+                    </p>
                   </div>
-                  {tbRawPayload && (
-                    <div className="bg-white/80 border border-emerald-200 px-2.5 py-1 rounded-lg font-mono text-[11px] text-emerald-800">
-                      Payload: {JSON.stringify(tbRawPayload).slice(0, 70)}...
-                    </div>
-                  )}
+                  <button
+                    onClick={() => {
+                      setIsLiveActive(true);
+                      setTbStatus('CONNECTING');
+                    }}
+                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm whitespace-nowrap flex items-center gap-1.5 self-start sm:self-auto"
+                  >
+                    <Wifi className="w-3.5 h-3.5" />
+                    Connect to ThingsBoard Now
+                  </button>
                 </div>
               )}
 
-              {isLiveActive && tbStatus === 'DEMO' && (
-                <div className="bg-purple-50/80 border border-purple-200/80 rounded-xl p-3.5 text-xs text-purple-900 flex flex-col md:flex-row items-start md:items-center justify-between gap-2 shadow-sm">
+              {/* Connection Error Banner */}
+              {isLiveActive && tbStatus === 'ERROR' && (
+                <div className="bg-rose-50 border border-rose-200 rounded-xl p-3.5 text-xs text-rose-900 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-purple-600 animate-spin" />
-                    <span className="font-bold">DEMO HARDWARE STREAM ACTIVE:</span>
-                    <span>Simulating live potentiometer & temperature sensor fluctuations every 2.5s</span>
+                    <AlertTriangle className="w-4 h-4 text-rose-600 flex-shrink-0" />
+                    <span><strong>Connection Error:</strong> {tbError || 'Could not reach ThingsBoard device'}</span>
                   </div>
                   <button
                     onClick={() => {
@@ -782,75 +1530,50 @@ export default function SimpleProjectDashboard() {
                       setTestResult(null);
                       setIsTbModalOpen(true);
                     }}
-                    className="font-bold underline hover:text-purple-700"
+                    className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-bold"
                   >
-                    Enter Real Hardware Credentials &rarr;
+                    Check Tokens
                   </button>
                 </div>
               )}
 
-              {isLiveActive && tbStatus === 'ERROR' && (
-                <div className="bg-rose-50 border border-rose-200 rounded-xl p-3.5 text-xs text-rose-900 flex flex-col md:flex-row items-start md:items-center justify-between gap-2 shadow-sm">
-                  <div className="flex items-center gap-2">
-                    <AlertTriangle className="w-4 h-4 text-rose-600 flex-shrink-0" />
-                    <span><strong>Connection Error:</strong> {tbError || 'Could not reach ThingsBoard device'}</span>
+              {/* Station Live Aggregate KPI Bar (Only when connected) */}
+              {isLiveActive && tbStatus === 'CONNECTED' && (
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 bg-gradient-to-r from-slate-900 to-blue-950 text-white rounded-2xl p-4 shadow-sm">
+                  <div>
+                    <span className="text-[10px] uppercase tracking-wider text-slate-300 block">Combined Station Load</span>
+                    <strong className="text-lg font-mono font-bold block mt-0.5">
+                      {totalStationW} W <span className="text-xs font-normal text-slate-300">/ {stationMaxW} W</span>
+                    </strong>
+                    <div className="w-full bg-white/15 h-1.5 rounded-full mt-1.5 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${totalStationW > stationMaxW ? 'bg-rose-400' : 'bg-emerald-400'}`}
+                        style={{ width: `${Math.min(100, Math.round((totalStationW / stationMaxW) * 100))}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => {
-                        setTempConfig({ ...tbConfig });
-                        setTestResult(null);
-                        setIsTbModalOpen(true);
-                      }}
-                      className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-bold"
-                    >
-                      Fix Settings
-                    </button>
-                    <button
-                      onClick={() => setTbStatus('DEMO')}
-                      className="px-2.5 py-1 bg-white hover:bg-rose-50 border border-rose-300 text-rose-800 rounded-lg font-bold"
-                    >
-                      Switch to Demo Mode
-                    </button>
+                  <div>
+                    <span className="text-[10px] uppercase tracking-wider text-slate-300 block">Total Session Energy</span>
+                    <strong className="text-lg font-mono font-bold text-emerald-300 block mt-0.5">{totalWh} Wh</strong>
+                    <span className="text-[11px] text-slate-300 font-mono">Billed: ₹{totalCost}</span>
                   </div>
-                </div>
-              )}
-
-              {!isLiveActive && (
-                <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 text-xs text-slate-600 flex flex-col md:flex-row items-start md:items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Info className="w-4 h-4 text-blue-600 flex-shrink-0" />
-                    <span>
-                      <strong>Manual Simulation Mode:</strong> Adjust the sliders below or click <strong>Connect ThingsBoard</strong> to stream live telemetry from your physical hardware setup.
+                  <div>
+                    <span className="text-[10px] uppercase tracking-wider text-slate-300 block">Active Edge AI Rule</span>
+                    <strong className="text-xs font-semibold text-blue-200 block mt-1 leading-snug">
+                      {tbLiveMetrics?.stationPriorityReason || 'Monitoring station load'}
+                    </strong>
+                  </div>
+                  <div className="flex flex-col justify-between items-start lg:items-end">
+                    <span className="text-[10px] uppercase tracking-wider text-slate-300 block">Live Polling (1.0s)</span>
+                    <span className="text-xs font-mono text-emerald-300 mt-1 flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                      Synced {tbLastUpdated || 'now'}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => {
-                        setIsLiveActive(true);
-                        setTbStatus('DEMO');
-                      }}
-                      className="px-2.5 py-1 bg-purple-100 hover:bg-purple-200 text-purple-800 font-bold rounded-lg transition-colors flex items-center gap-1"
-                    >
-                      <Sparkles className="w-3 h-3" />
-                      Try Demo Live Stream
-                    </button>
-                    <button
-                      onClick={() => {
-                        setTempConfig({ ...tbConfig });
-                        setTestResult(null);
-                        setIsTbModalOpen(true);
-                      }}
-                      className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition-colors flex items-center gap-1"
-                    >
-                      <Settings className="w-3 h-3" />
-                      Setup Hardware
-                    </button>
-                  </div>
                 </div>
               )}
 
-              {/* Embedded ThingsBoard Dashboard if toggled */}
+              {/* Embedded ThingsBoard Dashboard if URL configured */}
               {viewEmbedDashboard && tbConfig.dashboardUrl && (
                 <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200/90 space-y-3">
                   <div className="flex items-center justify-between">
@@ -875,212 +1598,27 @@ export default function SimpleProjectDashboard() {
                 </div>
               )}
 
-              {/* Hardware Dials Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {/* 1. Potentiometer Voltage */}
-                <div className="bg-slate-50/80 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-                    <span className="flex items-center gap-1.5">
-                      Potentiometer Voltage
-                      {isLiveActive && tbStatus === 'CONNECTED' && (
-                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" title="Live Synced" />
-                      )}
-                    </span>
-                    <Sliders className="w-4 h-4 text-blue-600" />
-                  </div>
-                  <div className="text-2xl font-mono font-bold text-slate-900 flex items-baseline gap-2">
-                    <span>{systemStatus === 'ONLINE' ? `${voltage} V` : '0 V'}</span>
-                    {isLiveActive && (
-                      <span className="text-[10px] font-sans font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                        Hardware
-                      </span>
-                    )}
-                  </div>
-                  <input
-                    type="range"
-                    min="200"
-                    max="480"
-                    step="5"
-                    value={voltage}
-                    disabled={isLiveActive || systemStatus !== 'ONLINE'}
-                    onChange={(e) => setVoltage(+e.target.value)}
-                    className="w-full accent-blue-600 cursor-pointer disabled:opacity-60"
-                  />
-                  <div className="flex justify-between text-[10px] text-slate-400 font-mono">
-                    <span>200V</span>
-                    <span>{isLiveActive ? 'Live Sensor' : '400V Nominal'}</span>
-                    <span>480V Max</span>
-                  </div>
-                </div>
-
-                {/* 2. Current Meter */}
-                <div className="bg-slate-50/80 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-                    <span className="flex items-center gap-1.5">
-                      Current Meter (Load)
-                      {isLiveActive && tbStatus === 'CONNECTED' && (
-                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" title="Live Synced" />
-                      )}
-                    </span>
-                    <Activity className="w-4 h-4 text-emerald-600" />
-                  </div>
-                  <div className="text-2xl font-mono font-bold text-emerald-700 flex items-baseline gap-2">
-                    <span>{currentAmps} A</span>
-                    {isLiveActive && (
-                      <span className="text-[10px] font-sans font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                        Hardware
-                      </span>
-                    )}
-                  </div>
-                  <div className="w-full bg-slate-200/80 h-2 rounded-full overflow-hidden">
-                    <div
-                      className="bg-emerald-600 h-full rounded-full transition-all"
-                      style={{ width: `${Math.min(100, (currentAmps / 400) * 100)}%` }}
-                    />
-                  </div>
-                  <p className="text-[10px] text-slate-500">
-                    Active DC current drawn across all vehicles
-                  </p>
-                </div>
-
-                {/* 3. Temperature Sensor */}
-                <div className="bg-slate-50/80 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-                    <span className="flex items-center gap-1.5">
-                      Temperature Sensor
-                      {isLiveActive && tbStatus === 'CONNECTED' && (
-                        <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" title="Live Synced" />
-                      )}
-                    </span>
-                    <Thermometer className="w-4 h-4 text-amber-600" />
-                  </div>
-                  <div className="text-2xl font-mono font-bold text-amber-700 flex items-baseline gap-2">
-                    <span>{temperature}°C</span>
-                    {isLiveActive && (
-                      <span className="text-[10px] font-sans font-bold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
-                        Hardware
-                      </span>
-                    )}
-                  </div>
-                  <input
-                    type="range"
-                    min="20"
-                    max="70"
-                    step="0.5"
-                    value={temperature}
-                    disabled={isLiveActive}
-                    onChange={(e) => {
-                      const newTemp = +e.target.value;
-                      setTemperature(newTemp);
-                      if (newTemp >= 60) {
-                        setSystemStatus('TRIPPED');
-                      }
-                    }}
-                    className="w-full accent-amber-600 cursor-pointer disabled:opacity-60"
-                  />
-                  <div className="flex justify-between text-[10px] text-slate-400 font-mono">
-                    <span>20°C</span>
-                    <span>48°C Warn</span>
-                    <span className="text-rose-600 font-bold">60°C Cutoff</span>
-                  </div>
-                </div>
-
-                {/* 4. Big Power Supply Capacity */}
-                <div className="bg-slate-50/80 p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-                    <span>Main Grid Supply</span>
-                    <Zap className="w-4 h-4 text-purple-600" />
-                  </div>
-                  <div className="text-2xl font-mono font-bold text-purple-700">
-                    {powerSupplyKw} kW
-                  </div>
-                  <div className="flex items-center gap-1.5 pt-1">
-                    {[120, 180, 240, 300].map(kw => (
-                      <button
-                        key={kw}
-                        onClick={() => setPowerSupplyKw(kw)}
-                        className={`flex-1 py-1 text-[11px] font-bold rounded-lg transition-colors ${
-                          powerSupplyKw === kw ? 'bg-purple-600 text-white shadow-sm' : 'bg-slate-200/70 text-slate-700 hover:bg-slate-200'
-                        }`}
-                      >
-                        {kw}k
-                      </button>
-                    ))}
-                  </div>
-                  <p className="text-[10px] text-slate-500">
-                    Transformer / Grid feeder capacity
-                  </p>
-                </div>
-              </div>
-
-              {/* Hardware Circuit Breaker Switches */}
-              <div className="bg-slate-50/90 p-4 rounded-2xl border border-slate-200/80 flex flex-col sm:flex-row items-center justify-between gap-4">
-                <div>
-                  <h4 className="text-xs font-bold text-slate-900">
-                    Physical Power Distribution Breaker & Emergency Stop
-                  </h4>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    Start, stop, or immediately trip voltage/current distribution across all chargers and swap bays
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setSystemStatus('ONLINE')}
-                    disabled={systemStatus === 'ONLINE'}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold text-xs rounded-xl transition-all shadow-sm"
-                  >
-                    ▶ START
-                  </button>
-
-                  <button
-                    onClick={() => setSystemStatus('STOPPED')}
-                    disabled={systemStatus === 'STOPPED'}
-                    className="px-4 py-2 bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-white font-bold text-xs rounded-xl transition-all shadow-sm"
-                  >
-                    ⏹ STOP
-                  </button>
-
-                  <button
-                    onClick={() => setSystemStatus('TRIPPED')}
-                    disabled={systemStatus === 'TRIPPED'}
-                    className="px-4 py-2 bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-bold text-xs rounded-xl transition-all shadow-sm"
-                  >
-                    🛑 EMERGENCY CUTOFF
-                  </button>
-                </div>
-              </div>
-
-              {/* Hardware Connection Quick Guide */}
-              <div className="bg-blue-50/50 border border-blue-200/70 rounded-2xl p-4 text-xs text-slate-700 space-y-2">
-                <div className="flex items-center gap-2 font-bold text-blue-900">
-                  <Radio className="w-4 h-4 text-blue-600" />
-                  Connecting Your Physical Hardware (ESP32 / Arduino / Raspberry Pi) to ThingsBoard:
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1 text-[11px]">
-                  <div className="bg-white/80 p-2.5 rounded-xl border border-blue-100">
-                    <strong className="block text-slate-900 font-semibold mb-1">1. Firmware HTTP POST</strong>
-                    Send JSON to ThingsBoard endpoint:
-                    <code className="block bg-slate-100 p-1 rounded font-mono text-[10px] mt-1 text-slate-800">
-                      POST /api/v1/YOUR_TOKEN/telemetry
-                    </code>
-                  </div>
-                  <div className="bg-white/80 p-2.5 rounded-xl border border-blue-100">
-                    <strong className="block text-slate-900 font-semibold mb-1">2. JSON Payload Keys</strong>
-                    Include sensor keys in body:
-                    <code className="block bg-slate-100 p-1 rounded font-mono text-[10px] mt-1 text-slate-800">
-                      &#123;&quot;voltage&quot;:415, &quot;temperature&quot;:32.5, &quot;current&quot;:40&#125;
-                    </code>
-                  </div>
-                  <div className="bg-white/80 p-2.5 rounded-xl border border-blue-100">
-                    <strong className="block text-slate-900 font-semibold mb-1">3. Live Dashboard Link</strong>
-                    Click <strong>Configure</strong> above, enter your Device Token or Public Dashboard URL, and your meters update automatically!
-                  </div>
-                </div>
+              {/* Separate BAY 1 & BAY 2 Live Cards */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {renderHardwareBayCard(
+                  'BAY 1 — Physical Breadboard (COM5)',
+                  `Token: ${tbConfig.token || 'FyGsRJonylOniqGvDEDT'}`,
+                  b1Online,
+                  tbLiveMetrics,
+                  'blue'
+                )}
+                {renderHardwareBayCard(
+                  'BAY 2 — VS Code Wokwi ESP32',
+                  `Token: ${tbConfig.bay2Token || DEFAULT_TB_CONFIG.bay2Token}`,
+                  b2Online,
+                  tbBay2Metrics,
+                  'indigo'
+                )}
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* ============================================================== */}
         {/* TAB 4: BATTERY SWAPPING STATION (BSS) INVENTORY & PROBABILITY   */}
@@ -1186,93 +1724,261 @@ export default function SimpleProjectDashboard() {
         {/* ============================================================== */}
         {/* TAB 5: MULTI-VEHICLE DYNAMIC POWER BALANCING DEMO              */}
         {/* ============================================================== */}
-        {activeTab === 'balancer' && (
+        {activeTab === 'balancer' && (() => {
+          const b1Live = isLiveActive && tbStatus === 'CONNECTED' && tbLiveMetrics;
+          const b2Live = isLiveActive && tbBay2Connected && tbBay2Metrics;
+
+          const b1PowerW = b1Live ? (tbLiveMetrics.powerWatts ?? 0) : null;
+          const b2PowerW = b2Live ? (tbBay2Metrics.powerWatts ?? 0) : null;
+          const b1SocShown = b1Live && tbLiveMetrics.bay1SocPct !== null ? tbLiveMetrics.bay1SocPct : dualBay1Soc;
+          const b2SocShown = b2Live && tbBay2Metrics.bay2SocPct !== null ? tbBay2Metrics.bay2SocPct : dualBay2Soc;
+
+          const stationMaxW = 3000;
+          const combinedW = (b1PowerW ?? 0) + (b2PowerW ?? 0);
+
+          const s1 = b1SocShown < 80 ? (100 - b1SocShown) + 30 : (100 - b1SocShown) * 0.6;
+          const s2 = b2SocShown < 80 ? (100 - b2SocShown) + 30 : (100 - b2SocShown) * 0.6;
+
+          const b1DecisionText = b1Live
+            ? `${tbLiveMetrics.loadDecision || tbLiveMetrics.bayStatus || 'ONLINE'} (${tbLiveMetrics.throttleLevel ?? 100}%)`
+            : 'Not Connected';
+          const b2DecisionText = b2Live
+            ? `${tbBay2Metrics.loadDecision || tbBay2Metrics.bayStatus || 'ONLINE'} (${tbBay2Metrics.throttleLevel ?? 100}%)`
+            : 'Waiting for VS Code Wokwi';
+
+          const b1LedText = b1Live
+            ? ((tbLiveMetrics.bayStatus !== 'CHARGING')
+                ? 'LEDs OFF (Bay FREE)'
+                : (tbLiveMetrics.throttleLevel <= 50 || tbLiveMetrics.loadDecision === 'DEFER')
+                  ? 'SOLID RED LED (50% / Cutoff)'
+                  : (tbLiveMetrics.throttleLevel < 100)
+                    ? 'BLINKING RED LED (70% Throttle)'
+                    : 'GREEN LED GLOW (100% Full Charge)')
+            : 'Connect ThingsBoard to view COM5 hardware';
+
+          const b2LedText = b2Live
+            ? ((tbBay2Metrics.bayStatus !== 'CHARGING')
+                ? 'Wokwi LEDs OFF (Bay FREE)'
+                : (tbBay2Metrics.throttleLevel <= 50 || tbBay2Metrics.loadDecision === 'DEFER')
+                  ? 'Wokwi SOLID RED LED (50% / Cutoff)'
+                  : (tbBay2Metrics.throttleLevel < 100)
+                    ? 'Wokwi BLINKING RED LED (70% Throttle)'
+                    : 'Wokwi GREEN LED GLOW (100% Full Charge)')
+            : 'Run BAY2 project in VS Code Wokwi Simulator';
+
+          return (
           <div className="space-y-6">
-            <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-sm space-y-5">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+            {/* LIVE 2-BAY REAL HARDWARE VS WOKWI EDGE AI ARBITRATION CARD */}
+            <div className="bg-white border border-blue-200/90 rounded-2xl p-5 shadow-sm space-y-5">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-slate-100">
                 <div>
-                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                    <Car className="w-5 h-5 text-blue-600" />
-                    Multi-Vehicle Dynamic Power Balancing Algorithm
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 uppercase">
+                      Real 2-Bay Station (Breadboard + VS Code Wokwi)
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 ${
+                      b1Live ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
+                    }`}>
+                      {b1Live && <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-ping" />}
+                      BAY 1 (COM5): {b1Live ? tbLiveMetrics.bayStatus : 'Offline'}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 ${
+                      b2Live ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                    }`}>
+                      {b2Live && <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-ping" />}
+                      BAY 2 (Wokwi): {b2Live ? tbBay2Metrics.bayStatus : 'Waiting'}
+                    </span>
+                  </div>
+                  <h3 className="text-base font-bold text-slate-900 mt-1.5 flex items-center gap-2">
+                    <Zap className="w-5 h-5 text-blue-600" />
+                    Live Multi-Bay Edge AI Comparison — Physical BAY 1 vs Wokwi BAY 2 ({stationMaxW} W Cap)
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    When multiple EVs arrive at the station, available supply ({powerSupplyKw} kW) is dynamically allocated based on battery State of Charge (SoC)
+                    Compares live ESP32 breadboard telemetry (BAY 1) against your VS Code Wokwi simulator (BAY 2) — zero simulated Bay 2 data.
                   </p>
                 </div>
 
-                <div className="text-right">
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Total Grid Load</span>
-                  <span className="text-lg font-mono font-bold text-blue-600">
-                    {powerDistribution.allocatedKw} / {powerSupplyKw} kW ({powerDistribution.gridLoadPct}%)
-                  </span>
+                {/* Connect / 50% vs 90% SoC Preset Controls */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {!isLiveActive && (
+                    <button
+                      onClick={() => {
+                        setIsLiveActive(true);
+                        setTbStatus('CONNECTING');
+                      }}
+                      className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm flex items-center gap-1"
+                    >
+                      <Wifi className="w-3.5 h-3.5" />
+                      Connect Live Bays
+                    </button>
+                  )}
+                  <button
+                    disabled={isSyncingDualBay}
+                    onClick={() => syncDualBaySoCToBothNodes(50, 90)}
+                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-sm transition-all"
+                  >
+                    ⚡ Bay1 50% vs Bay2 90%
+                  </button>
+                  <button
+                    disabled={isSyncingDualBay}
+                    onClick={() => syncDualBaySoCToBothNodes(90, 50)}
+                    className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-sm transition-all"
+                  >
+                    🔄 Swap: Bay1 90% vs Bay2 50%
+                  </button>
                 </div>
               </div>
 
-              {/* 3 Active Plugged-in Vehicles */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {cars.map((car, idx) => {
-                  const alloc = powerDistribution.carAllocations.find(a => a.id === car.id);
-                  return (
-                    <div key={car.id} className="bg-slate-50/80 border border-slate-200/80 hover:border-slate-300 rounded-2xl p-4 space-y-3 transition-all">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
-                          <Car className="w-4 h-4 text-blue-600" />
-                          {car.name}
-                        </span>
-                        <span className="text-xs font-mono font-bold bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full">
-                          Bay #{idx + 1}
-                        </span>
-                      </div>
+              {(dualBaySyncNote || isLiveActive) && (
+                <div className="text-xs font-medium text-blue-800 bg-blue-50 border border-blue-200 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                  <span>{dualBaySyncNote || 'Live ThingsBoard telemetry bridge active — Bay 1 and Bay 2 exchange real Wattages every ~2.5s.'}</span>
+                  <span className="font-mono text-[11px] font-bold">
+                    Real Station Total: {Math.round(combinedW)} W / {stationMaxW} W {combinedW > stationMaxW ? '⚠️ OVER CAP' : '✓ SAFE'}
+                  </span>
+                </div>
+              )}
 
-                      {/* Battery State of Charge Slider */}
-                      <div>
-                        <div className="flex justify-between text-xs font-semibold text-slate-600 mb-1">
-                          <span>Battery State (SoC):</span>
-                          <strong className="text-blue-700 font-mono">{car.batteryPct}%</strong>
-                        </div>
-                        <input
-                          type="range"
-                          min="5"
-                          max="95"
-                          step="1"
-                          value={car.batteryPct}
-                          onChange={(e) => {
-                            const newPct = +e.target.value;
-                            setCars(prev => prev.map(c => c.id === car.id ? { ...c, batteryPct: newPct } : c));
-                          }}
-                          className="w-full accent-blue-600 cursor-pointer"
-                        />
-                      </div>
-
-                      {/* Allocated Power Result */}
-                      <div className="bg-white p-3 rounded-xl border border-blue-100 space-y-1 shadow-sm">
-                        <span className="text-[11px] text-slate-500 font-medium block">Dynamically Allocated Power:</span>
-                        <div className="text-2xl font-mono font-bold text-blue-600">
-                          {alloc?.allocatedKw || 0} kW
-                        </div>
-                        <p className="text-[10px] text-slate-400">
-                          {car.batteryPct < 80
-                            ? 'Fast Constant-Current (CC) Stage: High Priority'
-                            : 'Trickle Constant-Voltage (CV) Stage: Tapered'}
-                        </p>
-                      </div>
+              {/* 2-Bay Side-by-Side Live Telemetry Comparison */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* BAY 1 (Physical Breadboard) */}
+                <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-xs font-bold text-slate-900">BAY 1 — Physical Breadboard (COM5)</span>
+                      <span className="block text-[11px] text-slate-500 font-mono">
+                        {b1LedText}
+                      </span>
                     </div>
-                  );
-                })}
+                    <span className={`px-2.5 py-1 rounded-full text-xs font-mono font-bold ${
+                      b1DecisionText.includes('ALLOW') ? 'bg-emerald-100 text-emerald-800'
+                        : b1Live ? 'bg-rose-100 text-rose-800' : 'bg-slate-200 text-slate-600'
+                    }`}>
+                      {b1DecisionText}
+                    </span>
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between text-xs font-semibold text-slate-600 mb-1">
+                      <span>Bay 1 EV Battery SoC (BMS):</span>
+                      <strong className="font-mono text-blue-700">{dualBay1Soc}% {dualBay1Soc < 80 ? '(CC Fast-Charge)' : '(CV Taper)'}</strong>
+                    </div>
+                    <input
+                      type="range" min="10" max="95" step="5"
+                      value={dualBay1Soc}
+                      onChange={(e) => setDualBay1Soc(+e.target.value)}
+                      className="w-full accent-blue-600 cursor-pointer"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-center">
+                    <div className="bg-white rounded-xl p-2 border border-slate-200">
+                      <span className="text-[10px] text-slate-400 block">Live V / A</span>
+                      <strong className="text-xs font-mono text-slate-900">
+                        {b1Live ? `${tbLiveMetrics.voltage}V / ${tbLiveMetrics.current ?? 0}A` : '—'}
+                      </strong>
+                    </div>
+                    <div className="bg-white rounded-xl p-2 border border-slate-200">
+                      <span className="text-[10px] text-slate-400 block">Live Power</span>
+                      <strong className="text-xs font-mono text-blue-700">
+                        {b1PowerW !== null ? `${b1PowerW} W` : '—'}
+                      </strong>
+                    </div>
+                    <div className="bg-white rounded-xl p-2 border border-slate-200">
+                      <span className="text-[10px] text-slate-400 block">Temp • Cost</span>
+                      <strong className="text-xs font-mono text-amber-700">
+                        {b1Live ? `${tbLiveMetrics.temperature ?? '—'}°C • ₹${(tbLiveMetrics.sessionCostINR ?? 0).toFixed(2)}` : '—'}
+                      </strong>
+                    </div>
+                    <div className="bg-white rounded-xl p-2 border border-slate-200">
+                      <span className="text-[10px] text-slate-400 block">Edge AI / Wh</span>
+                      <strong className="text-xs font-mono text-purple-700">
+                        {b1Live ? `${Math.round((tbLiveMetrics.predictedArrivalProb ?? 0) * 100)}% • ${tbLiveMetrics.energyWh ?? 0}Wh` : '—'}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+
+                {/* BAY 2 (Real VS Code Wokwi Simulator) */}
+                <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-xs font-bold text-slate-900">BAY 2 — VS Code Wokwi ESP32</span>
+                      <span className="block text-[11px] text-slate-500 font-mono">
+                        {b2LedText}
+                      </span>
+                    </div>
+                    <span className={`px-2.5 py-1 rounded-full text-xs font-mono font-bold ${
+                      !b2Live ? 'bg-amber-100 text-amber-800'
+                        : b2DecisionText.includes('ALLOW') ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                    }`}>
+                      {b2DecisionText}
+                    </span>
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between text-xs font-semibold text-slate-600 mb-1">
+                      <span>Bay 2 EV Battery SoC (BMS):</span>
+                      <strong className="font-mono text-indigo-700">{dualBay2Soc}% {dualBay2Soc < 80 ? '(CC Fast-Charge)' : '(CV Taper)'}</strong>
+                    </div>
+                    <input
+                      type="range" min="10" max="95" step="5"
+                      value={dualBay2Soc}
+                      onChange={(e) => setDualBay2Soc(+e.target.value)}
+                      className="w-full accent-indigo-600 cursor-pointer"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-center">
+                    <div className="bg-white rounded-xl p-2 border border-slate-200">
+                      <span className="text-[10px] text-slate-400 block">Wokwi V / A</span>
+                      <strong className="text-xs font-mono text-slate-900">
+                        {b2Live ? `${tbBay2Metrics.voltage}V / ${tbBay2Metrics.current ?? 0}A` : '—'}
+                      </strong>
+                    </div>
+                    <div className="bg-white rounded-xl p-2 border border-slate-200">
+                      <span className="text-[10px] text-slate-400 block">Wokwi Power</span>
+                      <strong className="text-xs font-mono text-indigo-700">
+                        {b2PowerW !== null ? `${b2PowerW} W` : '—'}
+                      </strong>
+                    </div>
+                    <div className="bg-white rounded-xl p-2 border border-slate-200">
+                      <span className="text-[10px] text-slate-400 block">Temp • Cost</span>
+                      <strong className="text-xs font-mono text-amber-700">
+                        {b2Live ? `${tbBay2Metrics.temperature ?? '—'}°C • ₹${(tbBay2Metrics.sessionCostINR ?? 0).toFixed(2)}` : '—'}
+                      </strong>
+                    </div>
+                    <div className="bg-white rounded-xl p-2 border border-slate-200">
+                      <span className="text-[10px] text-slate-400 block">Edge AI / Wh</span>
+                      <strong className="text-xs font-mono text-purple-700">
+                        {b2Live ? `${Math.round((tbBay2Metrics.predictedArrivalProb ?? 0) * 100)}% • ${tbBay2Metrics.energyWh ?? 0}Wh` : '—'}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              {/* Explanation of the Algorithm */}
-              <div className="bg-gradient-to-r from-blue-50/90 via-sky-50/50 to-indigo-50/40 border border-blue-200/80 p-4 rounded-2xl text-xs text-blue-950 space-y-1 shadow-sm">
-                <strong className="block font-bold">How Dynamic Multi-Vehicle Power Sharing Works:</strong>
-                <p className="leading-relaxed text-slate-600">
-                  Vehicles with lower battery percentage (e.g. 25%) need high constant-current fast charging and receive higher power allocation.
-                  As a car approaches 80%+, the onboard Battery Management System (BMS) tapers current draw, allowing the system to automatically shift surplus power to vehicles with lower charge.
-                  Total power never exceeds the main {powerSupplyKw} kW power supply capacity.
-                </p>
+              {/* Action Row + Time-Saver Summary */}
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-gradient-to-r from-emerald-50/80 to-blue-50/80 border border-emerald-200/80 rounded-2xl p-4">
+                <div className="text-xs text-slate-700 space-y-1">
+                  <strong className="text-slate-900 block">
+                    ⏱️ Edge AI Arbitration: {b1Live && tbLiveMetrics.stationPriorityReason ? tbLiveMetrics.stationPriorityReason : (!isLiveActive ? 'Connect Live Bays to compare real BAY 1 + BAY 2 station loads' : (s1 >= s2 ? `Bay 1 (${dualBay1Soc}%) holds priority over Bay 2 (${dualBay2Soc}%) when total > ${stationMaxW} W` : `Bay 2 (${dualBay2Soc}%) holds priority over Bay 1 (${dualBay1Soc}%) when total > ${stationMaxW} W`))}
+                  </strong>
+                  <span>
+                    CC Score: Bay 1 = {Math.round(s1)} pts vs Bay 2 = {Math.round(s2)} pts • Giving full current to &lt;80% SoC EVs avoids wasting grid capacity on batteries already tapering in CV mode.
+                  </span>
+                </div>
+                <button
+                  disabled={isSyncingDualBay}
+                  onClick={() => syncDualBaySoCToBothNodes(dualBay1Soc, dualBay2Soc)}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-sm whitespace-nowrap"
+                >
+                  Apply SoC % to Both Bays
+                </button>
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* ============================================================== */}
         {/* TAB 6: NETWORK IMPACT ANALYTICS & EXPORT REPORT                */}
@@ -1343,9 +2049,9 @@ export default function SimpleProjectDashboard() {
                 <div className="bg-slate-50/80 p-4 rounded-2xl border border-slate-200/80 text-center hover:bg-slate-50 transition-colors">
                   <span className="text-xs font-semibold text-slate-500 block">Estimated Daily Sessions</span>
                   <div className="text-2xl font-mono font-bold text-slate-900 mt-1">
-                    ~{Math.round(stationCount * 38)} Sessions
+                    ~{optimizationResult.metrics.impact.estDailySessionsPerStation * optimizationResult.stationCount} Sessions
                   </div>
-                  <span className="text-xs text-slate-500">Across {stationCount} new stations</span>
+                  <span className="text-xs text-slate-500">Across {optimizationResult.stationCount} new stations</span>
                 </div>
               </div>
             </div>
@@ -1430,22 +2136,36 @@ export default function SimpleProjectDashboard() {
                 </span>
               </div>
 
-              {/* Mode A: Device Access Token */}
+              {/* Mode A: Device Access Tokens (BAY 1 & BAY 2) */}
               {tempConfig.connectionType === 'token' && (
-                <div>
-                  <label className="text-xs font-bold text-slate-700 block mb-1">
-                    Device Access Token
-                  </label>
-                  <input
-                    type="text"
-                    value={tempConfig.token || ''}
-                    onChange={(e) => setTempConfig({ ...tempConfig, token: e.target.value })}
-                    placeholder="e.g. A1_TEST_TOKEN_xyz123"
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
-                  />
-                  <span className="text-[10px] text-slate-400 mt-1 block">
-                    Found on your ThingsBoard console under <strong>Devices &rarr; Your Device &rarr; Copy Access Token</strong>
-                  </span>
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 block mb-1">
+                      BAY 1 Access Token (Physical Breadboard ESP32)
+                    </label>
+                    <input
+                      type="text"
+                      value={tempConfig.token || ''}
+                      onChange={(e) => setTempConfig({ ...tempConfig, token: e.target.value })}
+                      placeholder="e.g. FyGsRJonylOniqGvDEDT"
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-700 block mb-1">
+                      BAY 2 Access Token (VS Code Wokwi ESP32)
+                    </label>
+                    <input
+                      type="text"
+                      value={tempConfig.bay2Token || DEFAULT_TB_CONFIG.bay2Token}
+                      onChange={(e) => setTempConfig({ ...tempConfig, bay2Token: e.target.value })}
+                      placeholder="e.g. dTzahdGn2KjpGFQCoER2"
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono"
+                    />
+                    <span className="text-[10px] text-slate-400 mt-1 block">
+                      Found on ThingsBoard under <strong>Devices &rarr; Copy Access Token</strong> for each bay
+                    </span>
+                  </div>
                 </div>
               )}
 
@@ -1598,17 +2318,6 @@ export default function SimpleProjectDashboard() {
                 <button
                   type="button"
                   onClick={() => {
-                    setIsLiveActive(true);
-                    setTbStatus('DEMO');
-                    setIsTbModalOpen(false);
-                  }}
-                  className="px-3 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-xs font-bold rounded-xl"
-                >
-                  Run Demo Stream
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
                     saveThingsBoardConfig(tempConfig);
                     setTbConfig(tempConfig);
                     setIsLiveActive(true);
@@ -1617,7 +2326,7 @@ export default function SimpleProjectDashboard() {
                   }}
                   className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm"
                 >
-                  Save & Connect
+                  Save &amp; Connect
                 </button>
               </div>
             </div>

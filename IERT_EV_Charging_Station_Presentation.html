@@ -362,30 +362,44 @@
       border: 1px solid #334155;
     }
 
-    /* PRINT STYLES FOR HIGH-RES PDF EXPORT */
+    /* PRINT STYLES FOR HIGH-RES 16:9 PDF EXPORT */
     @media print {
-      body {
-        background: transparent !important;
+      @page {
+        size: 16in 9in;
+        margin: 0;
+      }
+      html, body {
+        background: #0B0F19 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
         overflow: visible !important;
         height: auto !important;
+        margin: 0 !important;
+        padding: 0 !important;
       }
       header.deck-bar, footer.deck-footer, .notes-drawer {
         display: none !important;
       }
       main.deck-stage {
         padding: 0 !important;
+        margin: 0 !important;
         background: transparent !important;
         display: block !important;
       }
       .slide-viewport {
         display: flex !important;
-        width: 100vw !important;
-        height: 100vh !important;
+        width: 16in !important;
+        height: 9in !important;
         page-break-after: always !important;
+        break-after: page !important;
         border: none !important;
         box-shadow: none !important;
         border-radius: 0 !important;
-        padding: 30px 40px !important;
+        padding: 50px 70px !important;
+        background: #0B0F19 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+        box-sizing: border-box !important;
       }
     }
   </style>

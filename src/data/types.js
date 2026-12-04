@@ -30,5 +30,13 @@ export const OBJECTIVES = {
     shortDesc: 'Target highest traffic corridors',
     weights: { demand: 0.55, coverageGap: 0.10, accessibility: 0.15, gridFit: 0.05, utilization: 0.15 },
     color: 'rose'
+  },
+  grid_capacity: {
+    id: 'grid_capacity',
+    name: 'Grid Substation Headroom',
+    description: 'Prioritizes sites near high-capacity 11kV/66kV substations to avoid feeder overloads.',
+    shortDesc: 'Maximize transformer headroom & grid stability',
+    weights: { demand: 0.25, coverageGap: 0.15, accessibility: 0.10, gridFit: 0.45, utilization: 0.05 },
+    color: 'blue'
   }
 };
