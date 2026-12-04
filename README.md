@@ -1,7 +1,7 @@
 # ⚡ EV Charging Infrastructure & Smart Grid Management System
 ### AI-Driven Geospatial Site Optimization, Real-Time IoT Telemetry & Dynamic Load Balancing
 
-[![Live Web Application](https://img.shields.io/badge/Live%20Web%20App-omni--transport--14.vercel.app-059669?style=for-the-badge&logo=vercel)](https://omni-transport-14.vercel.app/)
+[![Live Web Application](https://img.shields.io/badge/Live%20Web%20App-voltgrid--smartgrid.vercel.app-059669?style=for-the-badge&logo=vercel)](https://voltgrid-smartgrid.vercel.app/)
 [![GitHub Repository](https://img.shields.io/badge/GitHub-Omni__Transport__14-181717?style=for-the-badge&logo=github)](https://github.com/Kartikey12840/Omni_Transport_14)
 [![IoT Platform](https://img.shields.io/badge/IoT%20Cloud-ThingsBoard-7c3aed?style=for-the-badge&logo=internetofthings)](https://thingsboard.cloud/)
 [![React 18](https://img.shields.io/badge/React-18.3-2563eb?style=for-the-badge&logo=react)](https://react.dev/)
@@ -12,10 +12,13 @@
 
 ## 🌐 Live Production Deployment
 
-* 🔗 **Live Web Application:** **[https://omni-transport-14.vercel.app/](https://omni-transport-14.vercel.app/)**
-* 📦 **GitHub Source Repository:** **[https://github.com/Kartikey12840/Omni_Transport_14](https://github.com/Kartikey12840/Omni_Transport_14)**
-* 📑 **College Presentation Pitch Deck (.pptx):** [Download PPTX](https://github.com/Kartikey12840/Omni_Transport_14/blob/main/EV_Charging_Smart_Grid_Pitch_Deck.pptx)
-* 📘 **Presentation Guide & Defense Manual (.pdf):** [Download PDF](https://github.com/Kartikey12840/Omni_Transport_14/blob/main/EV_Charging_Smart_Grid_Presentation_Guide.pdf)
+| Resource | Live Link / URL | Purpose |
+| :--- | :--- | :--- |
+| 🔗 **Primary Live Website (VoltGrid AI)** | **[https://voltgrid-smartgrid.vercel.app/](https://voltgrid-smartgrid.vercel.app/)** | Main custom production URL |
+| ⚡ **Vercel Project Alias** | **[https://omni-transport-14.vercel.app/](https://omni-transport-14.vercel.app/)** | Default Vercel production alias |
+| 📦 **GitHub Source Repository** | **[https://github.com/Kartikey12840/Omni_Transport_14](https://github.com/Kartikey12840/Omni_Transport_14)** | Source code & documentation |
+| 📑 **College Presentation Pitch Deck (.pptx)** | [Download PPTX](https://github.com/Kartikey12840/Omni_Transport_14/blob/main/EV_Charging_Smart_Grid_Pitch_Deck.pptx) | 16:9 presentation slides |
+| 📘 **Presentation Guide & Defense Manual (.pdf)** | [Download PDF](https://github.com/Kartikey12840/Omni_Transport_14/blob/main/EV_Charging_Smart_Grid_Presentation_Guide.pdf) | Viva defense & guide |
 
 ---
 
@@ -182,5 +185,5 @@ Omni_Transport_14/
 
 * **Project Title:** EV Charging Infrastructure & Smart Grid Management System
 * **Domain:** Electric Vehicles, Smart Energy Grids, IoT Telemetry & Geospatial Optimization
-* **Live URL:** [https://omni-transport-14.vercel.app/](https://omni-transport-14.vercel.app/)
+* **Live URL:** [https://voltgrid-smartgrid.vercel.app/](https://voltgrid-smartgrid.vercel.app/) (Mirror: [https://omni-transport-14.vercel.app/](https://omni-transport-14.vercel.app/))
 * **Repository:** [https://github.com/Kartikey12840/Omni_Transport_14](https://github.com/Kartikey12840/Omni_Transport_14)
