@@ -283,7 +283,7 @@ def create_deck():
         ("Potentiometer Voltage", "Simulates or regulates DC bus voltage (200V–480V). Transmits voltage telemetry to cloud in real time.", "415 V Nominal", C_BLUE),
         ("Current Load Meter", "Monitors active vehicle current draw (Amperes). Tracks total DC load to prevent circuit overcurrent.", "Up to 400 A", C_EMERALD),
         ("Temperature Sensor", "Monitors charger cabinet heat. Features a 48°C Warning and an automatic 60°C Emergency Cutoff trip.", "60°C Trip Cutoff", C_AMBER),
-        ("ThingsBoard Cloud", "Authenticated via Device Token (FyGsRJonylOniqGvDEDT) with asynchronous REST/MQTT JSON polling.", "Token Verified", RGBColor(168, 85, 247))
+        ("ThingsBoard Cloud", "Authenticated via Device Token (<THINGSBOARD_BAY1_TOKEN>) with asynchronous REST/MQTT JSON polling.", "Token Verified", RGBColor(168, 85, 247))
     ]
 
     for i, (title, desc, stat, color) in enumerate(hw_cards):
@@ -348,7 +348,7 @@ def create_deck():
         ("ACS712 Current Sensor", "VOUT connected to Analog Pin A1 (ADC1 / GPIO 35)"),
         ("LM35 / DHT Sensor", "Signal connected to Digital Pin GPIO 4"),
         ("5V Relay Circuit", "IN connected to GPIO 2 (Trips power on emergency cutoff)"),
-        ("ThingsBoard Token", "Configured in firmware: FyGsRJonylOniqGvDEDT")
+        ("ThingsBoard Token", "Configured in firmware: <THINGSBOARD_BAY1_TOKEN>")
     ]
     for comp, desc in pinout:
         p1 = tf.add_paragraph()

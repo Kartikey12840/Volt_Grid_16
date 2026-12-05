@@ -360,7 +360,7 @@ def create_fitted_deck():
     p.space_after = Pt(8)
 
     iot_pts = [
-        "• ThingsBoard Cloud Platform:\n  Authenticated via Device Access Token\n  (FyGsRJonylOniqGvDEDT) with 2.5s polling.",
+        "• ThingsBoard Cloud Platform:\n  Authenticated via Device Access Token\n  (<THINGSBOARD_BAY1_TOKEN>) with 2.5s polling.",
         "• Potentiometer Voltage (415V Nominal):\n  Simulates & regulates 3-phase DC bus voltage.",
         "• Current Meter (DC Load Amperes):\n  Monitors real-time draw across all charging guns.",
         "• Temperature Sensor (°C):\n  Calibrated with a 48°C Warning threshold and an automatic 60°C Emergency Cutoff trip.",
@@ -379,7 +379,7 @@ def create_fitted_deck():
     b6tf = bbox6.text_frame
     b6tf.word_wrap = True
     b6p = b6tf.paragraphs[0]
-    b6p.text = "🟢 LIVE THINGSBOARD STATUS: Connected to https://thingsboard.cloud\nDevice Token: FyGsRJonylOniqGvDEDT • Emergency Cutoff: 60°C Relay Trip"
+    b6p.text = "🟢 LIVE THINGSBOARD STATUS: Connected to https://thingsboard.cloud\nDevice Token: <THINGSBOARD_BAY1_TOKEN> • Emergency Cutoff: 60°C Relay Trip"
     b6p.font.size = Pt(9)
     b6p.font.bold = True
     b6p.font.color.rgb = C_WHITE
@@ -419,7 +419,7 @@ def create_fitted_deck():
         ("ACS712 Current Sensor", "Analog Out connected to Analog Pin A1 (ADC1 / GPIO 35)"),
         ("LM35 Temperature Sensor", "Signal pin connected to Digital Pin GPIO 4"),
         ("5V Relay Circuit Breaker", "Control pin connected to Digital Pin GPIO 2"),
-        ("ThingsBoard REST API", "POST /api/v1/FyGsRJonylOniqGvDEDT/attributes")
+        ("ThingsBoard REST API", "POST /api/v1/<THINGSBOARD_BAY1_TOKEN>/attributes")
     ]
     for comp, desc in pinouts:
         p1 = tf.add_paragraph()

@@ -1,5 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import { getSupabaseAdmin } from './_lib/supabase.js';
+import { checkRateLimit } from './_lib/rateLimit.js';
 import { sendJson, sendError, readJsonBody } from './_lib/http.js';
 
 function buildFallbackReply({ prompt, candidate, optimizationResult, cityData, alerts = [], latestBay1 = null }) {
@@ -43,10 +44,21 @@ export default async function handler(req, res) {
     return sendError(res, 405, 'Method not allowed');
   }
 
+  const rl = checkRateLimit(req, 'ai', 20, 5 * 60_000);
+  if (!rl.allowed) {
+    return sendJson(
+      res,
+      429,
+      { error: `AI rate limit exceeded. Try again in ${rl.retryAfterSec}s.` },
+      { 'Retry-After': String(rl.retryAfterSec) }
+    );
+  }
+
   try {
     const body = await readJsonBody(req);
-    const { prompt, candidate, optimizationResult, cityData } = body;
-    if (!prompt || !String(prompt).trim()) {
+    const { candidate, optimizationResult, cityData } = body;
+    const prompt = String(body.prompt || '').trim().slice(0, 1500);
+    if (!prompt) {
       return sendError(res, 400, 'prompt is required');
     }
 
@@ -59,7 +71,7 @@ export default async function handler(req, res) {
     const alerts = alertsRes.data || [];
     const latestBay1 = bay1Res.data?.[0] || null;
 
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = (process.env.GEMINI_API_KEY || '').replace(/^\uFEFF/, '').trim();
     if (!apiKey || apiKey === 'DEMO_KEY') {
       return sendJson(res, 200, {
         reply: buildFallbackReply({ prompt, candidate, optimizationResult, cityData, alerts, latestBay1 }),

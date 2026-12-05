@@ -213,7 +213,7 @@ def build_pdf():
         ]),
         ("Tab 3: ⚙️ IoT Hardware Telemetry & Remote Breaker", [
             "<b>Action:</b> Point out the live telemetry meters. Click <b>'Try Demo Live Stream'</b> to show live needle fluctuations.",
-            "<b>Explanation:</b> 'This tab connects our physical IoT hardware via ThingsBoard Cloud (Device Token: FyGsRJonylOniqGvDEDT). It monitors live Potentiometer Voltage (400V DC), Current Load (Amperes), and Temperature. If temperature exceeds 60°C, the safety breaker automatically trips to TRIPPED status.'"
+            "<b>Explanation:</b> 'This tab connects our physical IoT hardware via ThingsBoard Cloud (Device Token: <THINGSBOARD_BAY1_TOKEN>). It monitors live Potentiometer Voltage (400V DC), Current Load (Amperes), and Temperature. If temperature exceeds 60°C, the safety breaker automatically trips to TRIPPED status.'"
         ]),
         ("Tab 4: 🔄 Battery Swapping Station (BSS) Inventory", [
             "<b>Action:</b> Highlight the 20-slot modular rack and 92% availability probability.",
@@ -266,7 +266,7 @@ def build_pdf():
     String payload = "{\\"voltage\\":" + String(potVoltage) + 
                      ",\\"temperature\\":" + String(tempC) + 
                      ",\\"current\\":" + String(currentAmps) + "}";
-    http.begin("https://thingsboard.cloud/api/v1/FyGsRJonylOniqGvDEDT/attributes");
+    http.begin("https://thingsboard.cloud/api/v1/<THINGSBOARD_BAY1_TOKEN>/attributes");
     http.addHeader("Content-Type", "application/json");
     int httpResponseCode = http.POST(payload);
     """
@@ -296,7 +296,7 @@ def build_pdf():
          "<b>Answer:</b> Electric 4-wheelers use high-power fast charging (CCS2 standard, 30–60 mins), whereas commercial 2-wheelers and 3-wheelers (Zomato/Swiggy delivery fleets and auto-rickshaws) cannot afford 45-minute downtimes. Combining DC fast charging with an automated 2-minute battery swapping rack serves both private passenger and commercial commercial fleets, doubling station revenue density."),
 
         ("Q4: How does ThingsBoard Cloud integrate with your web portal?",
-         "<b>Answer:</b> The hardware device pushes sensor telemetry (voltage, current, temperature) to ThingsBoard Cloud via HTTP REST/MQTT using a unique Device Access Token (FyGsRJonylOniqGvDEDT). The React web frontend polls ThingsBoard APIs asynchronously, updating the live gauges in real time and providing automatic safety trip triggers if temperatures exceed 60°C.")
+         "<b>Answer:</b> The hardware device pushes sensor telemetry (voltage, current, temperature) to ThingsBoard Cloud via HTTP REST/MQTT using a unique Device Access Token (<THINGSBOARD_BAY1_TOKEN>). The React web frontend polls ThingsBoard APIs asynchronously, updating the live gauges in real time and providing automatic safety trip triggers if temperatures exceed 60°C.")
     ]
 
     for q, a in qa_list:

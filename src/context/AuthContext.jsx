@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { apiFetch, setStoredAuthToken } from '../services/apiClient.js';
+import { apiFetch } from '../services/apiClient.js';
 
 const AuthContext = createContext(null);
 
@@ -21,8 +21,14 @@ export function AuthProvider({ children }) {
     }
   }, [currentUser]);
 
-  // Restore session from HttpOnly cookie / token on boot
+  // Restore session from HttpOnly cookie on boot
   useEffect(() => {
+    try {
+      localStorage.removeItem('voltgrid_auth_token');
+    } catch {
+      // ignore
+    }
+
     let mounted = true;
     (async () => {
       try {
@@ -60,7 +66,6 @@ export function AuthProvider({ children }) {
       method: 'POST',
       body: JSON.stringify({ action: 'login', email, password })
     });
-    if (data.token) setStoredAuthToken(data.token);
     setCurrentUser(data.user);
     if (data.user?.role === 'admin') {
       await refreshAdminData(data.user);
@@ -68,12 +73,14 @@ export function AuthProvider({ children }) {
     return data.user;
   };
 
-  const quickLogin = async (role = 'user') => {
-    const creds =
-      role === 'admin'
-        ? { email: 'admin@voltgrid.ai', password: 'admin123' }
-        : { email: 'planner@voltgrid.ai', password: 'planner123' };
-    return await login(creds.email, creds.password);
+  // Standard non-admin demo login (server-side; zero credentials in client JS)
+  const quickLogin = async () => {
+    const data = await apiFetch('/api/auth?action=demo', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'demo' })
+    });
+    setCurrentUser(data.user);
+    return data.user;
   };
 
   const register = async ({ name, email, password, organization = 'Urban Planning Council', title = 'Infrastructure Specialist' }) => {
@@ -81,7 +88,6 @@ export function AuthProvider({ children }) {
       method: 'POST',
       body: JSON.stringify({ action: 'register', name, email, password, organization, title })
     });
-    if (data.token) setStoredAuthToken(data.token);
     setCurrentUser(data.user);
     return data.user;
   };
@@ -95,7 +101,6 @@ export function AuthProvider({ children }) {
     } catch {
       // ignore network error during logout
     }
-    setStoredAuthToken('');
     setCurrentUser(null);
     setUsers([]);
     setActivityLogs([]);

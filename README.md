@@ -48,7 +48,7 @@ This project delivers a complete, end-to-end software and hardware decision-supp
 * Tracks composite suitability score (/100), electrical grid headroom, traffic demand index, and recommended hardware (e.g., 4x 120kW Dual-Gun DC fast plugs).
 
 ### 3. ⚙️ IoT Hardware Telemetry & Remote Breaker
-* **Cloud Integration:** Authenticated against **ThingsBoard IoT Cloud** (`https://thingsboard.cloud`) via Device Access Token (`FyGsRJonylOniqGvDEDT`).
+* **Cloud Integration:** Connected server-side to **ThingsBoard IoT Cloud** (`https://thingsboard.cloud`) via Vercel Serverless APIs (`/api/telemetry`) using protected environment tokens (`TB_BAY1_TOKEN`, `TB_BAY2_TOKEN`).
 * **Live Hardware Meters:**
   * **Potentiometer Voltage (200V–480V DC)**: Live bus voltage tracking with nominal 415V target.
   * **Current Meter (Amperes)**: Real-time DC current draw measurement across all active charger guns.
@@ -93,7 +93,7 @@ The physical hardware prototype interfaces with microcontrollers (ESP32 / NodeMC
 
 const char* ssid = "YOUR_WIFI_SSID";
 const char* password = "YOUR_WIFI_PASSWORD";
-const char* serverUrl = "https://thingsboard.cloud/api/v1/FyGsRJonylOniqGvDEDT/attributes";
+const char* serverUrl = "https://thingsboard.cloud/api/v1/<YOUR_THINGSBOARD_ACCESS_TOKEN>/attributes";
 
 void sendTelemetry(float voltage, float current, float temperature) {
   if (WiFi.status() == WL_CONNECTED) {

@@ -419,7 +419,7 @@ def generate_interactive_html():
       <div class="md:col-span-5 bg-slate-900/90 border border-purple-500/30 p-5 rounded-2xl space-y-3">
         <h3 class="text-base font-bold text-purple-400">ThingsBoard Cloud Telemetry Pipeline</h3>
         <p class="text-xs text-slate-300 leading-relaxed">
-          Authenticated via Device Access Token <strong>FyGsRJonylOniqGvDEDT</strong> on ThingsBoard Cloud.
+          Authenticated via Device Access Token <strong><THINGSBOARD_BAY1_TOKEN></strong> on ThingsBoard Cloud.
         </p>
         <div class="space-y-2 pt-1 text-xs">
           <div class="bg-slate-950 p-2.5 rounded-xl border border-slate-800">

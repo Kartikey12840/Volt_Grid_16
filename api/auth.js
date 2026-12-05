@@ -8,6 +8,7 @@ import {
   getSessionUser,
   writeActivityLog
 } from './_lib/auth.js';
+import { checkRateLimit } from './_lib/rateLimit.js';
 import { sendJson, sendError, readJsonBody, getQuery } from './_lib/http.js';
 
 function sanitizeUser(profile) {
@@ -47,15 +48,51 @@ export default async function handler(req, res) {
       );
     }
 
-    if (action === 'register') {
-      const name = String(body.name || '').trim();
-      const email = String(body.email || '').trim().toLowerCase();
-      const password = String(body.password || '');
-      const organization = String(body.organization || 'EV Infrastructure Partner').trim();
-      const title = String(body.title || 'Urban Mobility Planner').trim();
+    // Rate-limit authentication & registration attempts per IP
+    const rl = checkRateLimit(req, 'auth', 15, 5 * 60_000);
+    if (!rl.allowed) {
+      return sendJson(
+        res,
+        429,
+        { error: `Too many authentication attempts. Try again in ${rl.retryAfterSec}s.` },
+        { 'Retry-After': String(rl.retryAfterSec) }
+      );
+    }
 
-      if (!name || !email || password.length < 6) {
-        return sendError(res, 400, 'Name, valid email, and password (min 6 chars) are required.');
+    // Standard non-admin demo workspace login (zero passwords in client bundle, zero admin/hardware access)
+    if (action === 'demo') {
+      const { data: demoUser, error } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('role', 'user')
+        .order('created_at', { ascending: true })
+        .limit(1)
+        .maybeSingle();
+
+      if (error || !demoUser) {
+        return sendError(res, 404, 'Demo planner account not configured.');
+      }
+
+      const token = signSessionToken({ sub: demoUser.id, role: 'user', email: demoUser.email });
+      await writeActivityLog(supabase, demoUser, 'DEMO_PLANNER_LOGIN', 'Signed into standard non-admin planner demo');
+
+      return sendJson(
+        res,
+        200,
+        { user: sanitizeUser(demoUser) },
+        { 'Set-Cookie': buildSessionCookie(token) }
+      );
+    }
+
+    if (action === 'register') {
+      const name = String(body.name || '').trim().slice(0, 80);
+      const email = String(body.email || '').trim().toLowerCase().slice(0, 120);
+      const password = String(body.password || '');
+      const organization = String(body.organization || 'EV Infrastructure Partner').trim().slice(0, 120);
+      const title = String(body.title || 'Urban Mobility Planner').trim().slice(0, 80);
+
+      if (!name || !email || !email.includes('@') || password.length < 8) {
+        return sendError(res, 400, 'Name, valid email, and password (min 8 chars) are required.');
       }
 
       const { data: existing } = await supabase
@@ -94,7 +131,7 @@ export default async function handler(req, res) {
       return sendJson(
         res,
         201,
-        { user: sanitizeUser(inserted), token },
+        { user: sanitizeUser(inserted) },
         { 'Set-Cookie': buildSessionCookie(token) }
       );
     }
@@ -128,7 +165,7 @@ export default async function handler(req, res) {
     return sendJson(
       res,
       200,
-      { user: sanitizeUser(profile), token },
+      { user: sanitizeUser(profile) },
       { 'Set-Cookie': buildSessionCookie(token) }
     );
   } catch (err) {

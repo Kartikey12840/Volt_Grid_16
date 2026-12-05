@@ -1,5 +1,6 @@
 import { getSupabaseAdmin } from './_lib/supabase.js';
-import { getSessionUser, writeActivityLog } from './_lib/auth.js';
+import { requireAuth, requireAdmin, writeActivityLog } from './_lib/auth.js';
+import { checkRateLimit } from './_lib/rateLimit.js';
 import { sendJson, sendError, readJsonBody, getQuery } from './_lib/http.js';
 
 function computeBssSummary(slots = []) {
@@ -21,7 +22,6 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       const cityId = query.cityId || 'bengaluru';
 
-      // Clear expired reservations on read
       const nowIso = new Date().toISOString();
       await supabase
         .from('bss_slots')
@@ -55,88 +55,24 @@ export default async function handler(req, res) {
     }
 
     if (req.method === 'POST') {
+      const rl = checkRateLimit(req, 'bss_post', 20, 60_000);
+      if (!rl.allowed) {
+        return sendJson(
+          res,
+          429,
+          { error: `Too many requests. Retry in ${rl.retryAfterSec}s.` },
+          { 'Retry-After': String(rl.retryAfterSec) }
+        );
+      }
+
       const body = await readJsonBody(req);
-      const user = await getSessionUser(req);
-      const cityId = body.cityId || 'bengaluru';
+      const cityId = String(body.cityId || 'bengaluru').slice(0, 40);
       const action = query.action || body.action || 'reserve';
 
-      if (action === 'reserve') {
-        const slotNumber = Number(body.slotNumber);
-        if (!slotNumber || slotNumber < 1 || slotNumber > 20) {
-          return sendError(res, 400, 'slotNumber (1-20) is required.');
-        }
-
-        const driverName = String(body.driverName || user?.name || 'Fleet Driver').trim().slice(0, 80);
-        const vehicleReg = String(body.vehicleReg || 'EV-FLEET-01').trim().slice(0, 32);
-
-        const { data: rpcRes, error: rpcErr } = await supabase.rpc('reserve_bss_slot', {
-          p_city_id: cityId,
-          p_slot_number: slotNumber,
-          p_user_id: user?.id || null,
-          p_driver_name: driverName,
-          p_vehicle_reg: vehicleReg
-        });
-
-        if (rpcErr) return sendError(res, 500, rpcErr.message);
-        if (!rpcRes?.ok) return sendError(res, 409, rpcRes?.error || 'Could not reserve slot');
-
-        await writeActivityLog(
-          supabase,
-          user,
-          'BSS_RESERVE',
-          `Reserved BSS slot #${slotNumber} in ${cityId} for ${driverName} (${vehicleReg})`
-        );
-
-        return sendJson(res, 201, { reservation: rpcRes });
-      }
-
-      if (action === 'complete') {
-        const reservationId = body.reservationId;
-        const slotNumber = Number(body.slotNumber);
-
-        let targetSlot = slotNumber;
-        if (reservationId) {
-          const { data: existing } = await supabase
-            .from('bss_reservations')
-            .select('*')
-            .eq('id', reservationId)
-            .maybeSingle();
-          if (!existing) return sendError(res, 404, 'Reservation not found');
-          targetSlot = existing.slot_number;
-
-          await supabase
-            .from('bss_reservations')
-            .update({ status: 'COMPLETED' })
-            .eq('id', reservationId);
-        }
-
-        if (!targetSlot) return sendError(res, 400, 'reservationId or slotNumber required');
-
-        // Swapped out charged pack -> empty pack inserted and queued as charging
-        await supabase
-          .from('bss_slots')
-          .update({
-            status: 'charging',
-            pack_soc_pct: 18,
-            reserved_by: null,
-            reserved_until: null,
-            updated_at: new Date().toISOString()
-          })
-          .eq('city_id', cityId)
-          .eq('slot_number', targetSlot);
-
-        await writeActivityLog(
-          supabase,
-          user,
-          'BSS_SWAP_COMPLETE',
-          `Completed 2-min battery swap on slot #${targetSlot} (${cityId})`
-        );
-
-        return sendJson(res, 200, { ok: true, slotNumber: targetSlot });
-      }
-
       if (action === 'recharge_tick') {
-        // Simulates 1 recharge cycle step for demo/testing
+        const admin = await requireAdmin(req, res);
+        if (!admin) return;
+
         const { data: slots } = await supabase
           .from('bss_slots')
           .select('*')
@@ -161,7 +97,97 @@ export default async function handler(req, res) {
               .eq('id', s.id);
           }
         }
+        await writeActivityLog(supabase, admin, 'BSS_RECHARGE_TICK', `Advanced BSS recharge cycle for ${cityId}`);
         return sendJson(res, 200, { ok: true });
+      }
+
+      const user = await requireAuth(req, res);
+      if (!user) return;
+
+      if (action === 'reserve') {
+        const slotNumber = Number(body.slotNumber);
+        if (!Number.isInteger(slotNumber) || slotNumber < 1 || slotNumber > 20) {
+          return sendError(res, 400, 'slotNumber (1-20) is required.');
+        }
+
+        const driverName = String(body.driverName || user.name || 'Fleet Driver').trim().slice(0, 80);
+        const vehicleReg = String(body.vehicleReg || 'EV-FLEET-01').trim().slice(0, 32);
+
+        const { data: rpcRes, error: rpcErr } = await supabase.rpc('reserve_bss_slot', {
+          p_city_id: cityId,
+          p_slot_number: slotNumber,
+          p_user_id: user.id,
+          p_driver_name: driverName,
+          p_vehicle_reg: vehicleReg
+        });
+
+        if (rpcErr) return sendError(res, 500, rpcErr.message);
+        if (!rpcRes?.ok) return sendError(res, 409, rpcRes?.error || 'Could not reserve slot');
+
+        await writeActivityLog(
+          supabase,
+          user,
+          'BSS_RESERVE',
+          `Reserved BSS slot #${slotNumber} in ${cityId} for ${driverName} (${vehicleReg})`
+        );
+
+        return sendJson(res, 201, { reservation: rpcRes });
+      }
+
+      if (action === 'complete') {
+        const reservationId = body.reservationId;
+        const slotNumber = Number(body.slotNumber);
+        if (!reservationId && !slotNumber) {
+          return sendError(res, 400, 'reservationId or slotNumber required');
+        }
+
+        const { data: slotRow } = await supabase
+          .from('bss_slots')
+          .select('*')
+          .eq('city_id', cityId)
+          .eq('slot_number', slotNumber)
+          .maybeSingle();
+
+        if (!slotRow) return sendError(res, 404, 'BSS slot not found');
+
+        if (slotRow.reserved_by && slotRow.reserved_by !== user.id && user.role !== 'admin') {
+          return sendError(res, 403, 'You can only complete your own reserved swap slot.');
+        }
+
+        if (reservationId) {
+          await supabase
+            .from('bss_reservations')
+            .update({ status: 'COMPLETED' })
+            .eq('id', reservationId);
+        } else {
+          await supabase
+            .from('bss_reservations')
+            .update({ status: 'COMPLETED' })
+            .eq('city_id', cityId)
+            .eq('slot_number', slotNumber)
+            .eq('status', 'RESERVED');
+        }
+
+        await supabase
+          .from('bss_slots')
+          .update({
+            status: 'charging',
+            pack_soc_pct: 18,
+            reserved_by: null,
+            reserved_until: null,
+            updated_at: new Date().toISOString()
+          })
+          .eq('city_id', cityId)
+          .eq('slot_number', slotNumber);
+
+        await writeActivityLog(
+          supabase,
+          user,
+          'BSS_SWAP_COMPLETE',
+          `Completed 2-min battery swap on slot #${slotNumber} (${cityId})`
+        );
+
+        return sendJson(res, 200, { ok: true, slotNumber });
       }
 
       return sendError(res, 400, 'Unknown BSS action');

@@ -239,7 +239,7 @@ def build_pdf_deck():
     iot_text = Paragraph("""
     <b>ThingsBoard Cloud Telemetry Pipeline:</b><br/>
     Direct device communication authenticated via Device Access Token:<br/>
-    <font color='#a855f7'><b>Token: FyGsRJonylOniqGvDEDT</b></font> (ThingsBoard Cloud)<br/><br/>
+    <font color='#a855f7'><b>Token: <THINGSBOARD_BAY1_TOKEN></b></font> (ThingsBoard Cloud)<br/><br/>
     • <b>Potentiometer Bus Voltage:</b> Regulates DC bus voltage (200V–480V, 415V Nominal).<br/>
     • <b>Current Load Meter:</b> Monitors real-time DC Amperes drawn across all charging guns.<br/>
     • <b>Temperature Sensor & 60°C Cutoff:</b> Station heat monitored in real time. Normal operations up to 48°C; automatic thermal trip de-energizes breakers at 60°C.<br/>

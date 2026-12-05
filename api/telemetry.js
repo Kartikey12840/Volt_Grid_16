@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { getSupabaseAdmin } from './_lib/supabase.js';
-import { requireAuth, writeActivityLog } from './_lib/auth.js';
+import { getSessionUser, requireAdmin, writeActivityLog } from './_lib/auth.js';
+import { checkRateLimit } from './_lib/rateLimit.js';
 import {
   getThingsBoardServerConfig,
   fetchBayAttributes,
@@ -10,6 +11,12 @@ import {
 } from './_lib/thingsboard.js';
 import { sendJson, sendError, readJsonBody, getQuery } from './_lib/http.js';
 
+function stripInternalTelemetry(formatted, isAdmin) {
+  if (!formatted || isAdmin) return formatted;
+  const { rawPayload, rawKeysReceived, ...safe } = formatted;
+  return safe;
+}
+
 export default async function handler(req, res) {
   const supabase = getSupabaseAdmin();
   const query = getQuery(req);
@@ -18,6 +25,8 @@ export default async function handler(req, res) {
   try {
     if (req.method === 'GET') {
       const mode = query.mode || 'live';
+      const user = await getSessionUser(req);
+      const isAdmin = user?.role === 'admin';
 
       if (mode === 'history') {
         const bay = query.bay === 'BAY_2' ? 'BAY_2' : 'BAY_1';
@@ -48,7 +57,6 @@ export default async function handler(req, res) {
         });
       }
 
-      // Live fetch from ThingsBoard using server-side env tokens
       if (!tb.bay1Token) {
         return sendError(res, 503, 'Server ThingsBoard tokens are not configured.');
       }
@@ -73,23 +81,36 @@ export default async function handler(req, res) {
       ]);
 
       return sendJson(res, 200, {
-        bay1,
-        bay2,
+        bay1: stripInternalTelemetry(bay1, isAdmin),
+        bay2: stripInternalTelemetry(bay2, isAdmin),
         bay2Connected: bay2HasTelemetry,
         serverTimestamp: new Date().toISOString()
       });
     }
 
     if (req.method === 'POST') {
+      const rl = checkRateLimit(req, 'telemetry_post', 30, 60_000);
+      if (!rl.allowed) {
+        return sendJson(
+          res,
+          429,
+          { error: `Rate limit exceeded. Retry in ${rl.retryAfterSec}s.` },
+          { 'Retry-After': String(rl.retryAfterSec) }
+        );
+      }
+
       const body = await readJsonBody(req);
       const action = query.action || body.action || 'control';
 
-      // ThingsBoard Rule Chain webhook (no user session, verified via shared secret)
+      // ThingsBoard Rule Chain webhook (header-only secret)
       if (action === 'webhook') {
-        const expectedSecret = process.env.TB_WEBHOOK_SECRET || '';
-        const providedSecret = req.headers['x-tb-webhook-secret'] || query.secret || '';
-        if (!expectedSecret || providedSecret.length !== expectedSecret.length ||
-            !crypto.timingSafeEqual(Buffer.from(providedSecret), Buffer.from(expectedSecret))) {
+        const expectedSecret = (process.env.TB_WEBHOOK_SECRET || '').replace(/^\uFEFF/, '').trim();
+        const providedSecret = String(req.headers['x-tb-webhook-secret'] || '').trim();
+        if (
+          !expectedSecret ||
+          providedSecret.length !== expectedSecret.length ||
+          !crypto.timingSafeEqual(Buffer.from(providedSecret), Buffer.from(expectedSecret))
+        ) {
           return sendError(res, 401, 'Invalid webhook secret');
         }
 
@@ -100,9 +121,9 @@ export default async function handler(req, res) {
         return sendJson(res, 200, { ok: true, bayId, recordedAt: new Date().toISOString() });
       }
 
-      // All interactive hardware control actions require an authenticated operator
-      const user = await requireAuth(req, res);
-      if (!user) return;
+      // Physical hardware controls & alert acknowledgements require Admin role
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
 
       if (action === 'ack_alert') {
         const alertId = Number(body.alertId);
@@ -112,7 +133,7 @@ export default async function handler(req, res) {
           .update({ acknowledged: true })
           .eq('id', alertId);
         if (error) return sendError(res, 500, error.message);
-        await writeActivityLog(supabase, user, 'ALERT_ACKNOWLEDGED', `Acknowledged hardware alert #${alertId}`);
+        await writeActivityLog(supabase, admin, 'ALERT_ACKNOWLEDGED', `Acknowledged hardware alert #${alertId}`);
         return sendJson(res, 200, { ok: true });
       }
 
@@ -149,11 +170,10 @@ export default async function handler(req, res) {
         }
 
         await Promise.all(tasks);
-        await writeActivityLog(supabase, user, 'DUAL_BAY_SYNC', `Synced Bay 1 (${b1Soc}% SoC) ↔ Bay 2 (${b2Soc}% SoC)`);
+        await writeActivityLog(supabase, admin, 'DUAL_BAY_SYNC', `Synced Bay 1 (${b1Soc}% SoC) ↔ Bay 2 (${b2Soc}% SoC)`);
         return sendJson(res, 200, { ok: true, bay1Soc: b1Soc, bay2Soc: b2Soc });
       }
 
-      // Breaker / relay control (START | STOP | EMERGENCY_CUTOFF)
       const command = String(body.command || '').toUpperCase();
       if (!['START', 'STOP', 'EMERGENCY_CUTOFF'].includes(command)) {
         return sendError(res, 400, 'Invalid command. Use START, STOP, or EMERGENCY_CUTOFF.');
@@ -171,14 +191,14 @@ export default async function handler(req, res) {
             : { status: 'TRIPPED', breaker: 'OFF', emergencyCutoff: true };
 
       await pushBayAttributes(tb.host, targetToken, attrPayload);
-      await writeActivityLog(supabase, user, `HARDWARE_${command}`, `Sent ${command} command to ${targetBay}`);
+      await writeActivityLog(supabase, admin, `HARDWARE_${command}`, `Sent ${command} command to ${targetBay}`);
 
       if (command === 'EMERGENCY_CUTOFF') {
         await supabase.from('hardware_alerts').insert({
           bay_id: targetBay,
           severity: 'CRITICAL',
           alert_type: 'MANUAL_EMERGENCY_CUTOFF',
-          message: `Operator ${user.name} triggered manual emergency cutoff on ${targetBay}.`,
+          message: `Administrator ${admin.name} triggered manual emergency cutoff on ${targetBay}.`,
           metric_value: 0
         });
       }

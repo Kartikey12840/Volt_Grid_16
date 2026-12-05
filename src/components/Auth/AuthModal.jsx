@@ -17,11 +17,11 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
 
   if (!isOpen) return null;
 
-  const handleQuickLogin = async (selectedRole) => {
+  const handleQuickLogin = async () => {
     setError('');
     setIsLoading(true);
     try {
-      await quickLogin(selectedRole);
+      await quickLogin();
       onClose();
       if (onSuccess) onSuccess();
     } catch (err) {
@@ -57,8 +57,8 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
       setError('Please fill in all required fields.');
       return;
     }
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters.');
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters.');
       return;
     }
     setIsLoading(true);
@@ -120,45 +120,21 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
         </div>
       )}
 
-      {/* 1. QUICK DEMO TAB (Ideal for Hackathon Judges) */}
+      {/* 1. QUICK DEMO TAB (Standard Non-Admin Planner Only) */}
       {tab === 'demo' && (
         <div className="space-y-3 pt-1">
           <div className="bg-dark-850 p-3 rounded-xl border border-slate-800 text-xs text-slate-300 space-y-1">
-            <span className="text-[10px] font-bold uppercase text-emerald-400">1-Click Judge Access</span>
+            <span className="text-[10px] font-bold uppercase text-emerald-400">Standard Planner Preview</span>
             <p className="text-slate-400 text-[11px] leading-relaxed">
-              Instantly test authenticated features without entering credentials.
+              Sign in as a standard planner to test saving scenarios and BSS reservations. Admin &amp; hardware relay controls require credentialed Sign In.
             </p>
           </div>
-
-          {/* Quick Admin Login */}
-          <button
-            type="button"
-            disabled={isLoading}
-            onClick={() => handleQuickLogin('admin')}
-            className="w-full p-3.5 rounded-xl bg-slate-800/90 border border-slate-700 hover:border-slate-600 text-left transition-all group flex items-center justify-between"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-slate-700 border border-slate-600 flex items-center justify-center text-slate-200 font-bold">
-                ⚡
-              </div>
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-bold text-slate-100">Administrator Access</span>
-                  <Badge variant="purple" size="xs">Super Admin</Badge>
-                </div>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  Full access: User Directory, System Audit Logs & Role Management
-                </p>
-              </div>
-            </div>
-            <ArrowRight className="w-4 h-4 text-slate-400 group-hover:translate-x-1 transition-transform" />
-          </button>
 
           {/* Quick City Planner Login */}
           <button
             type="button"
             disabled={isLoading}
-            onClick={() => handleQuickLogin('user')}
+            onClick={handleQuickLogin}
             className="w-full p-3.5 rounded-xl bg-slate-800/90 border border-slate-700 hover:border-slate-600 text-left transition-all group flex items-center justify-between"
           >
             <div className="flex items-center gap-3">
@@ -168,10 +144,10 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
               <div>
                 <div className="flex items-center gap-1.5">
                   <span className="text-xs font-bold text-slate-100">City Planner Workspace</span>
-                  <Badge variant="emerald" size="xs">Planner</Badge>
+                  <Badge variant="emerald" size="xs">Standard User</Badge>
                 </div>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  Personal Dashboard: Save custom scenarios & project roadmaps
+                  Save planning scenarios &amp; reserve BSS swap slots
                 </p>
               </div>
             </div>

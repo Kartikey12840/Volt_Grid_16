@@ -1909,7 +1909,12 @@ export default function SimpleProjectDashboard({
               }
               await loadBssState(currentCityId);
             } catch (err) {
-              setBssMessage(err.message || 'Could not update slot');
+              if (err.status === 401 && onOpenAuth) {
+                setBssMessage('Please sign in first to reserve or complete a battery swap.');
+                onOpenAuth();
+              } else {
+                setBssMessage(err.message || 'Could not update slot');
+              }
             } finally {
               setBssBusy(false);
             }
@@ -1925,7 +1930,12 @@ export default function SimpleProjectDashboard({
               await loadBssState(currentCityId);
               setBssMessage('Simulated 1 recharge cycle across charging/empty battery packs.');
             } catch (err) {
-              setBssMessage(err.message);
+              if ((err.status === 401 || err.status === 403) && onOpenAuth) {
+                setBssMessage('Administrator sign-in required to advance the recharge cycle.');
+                onOpenAuth();
+              } else {
+                setBssMessage(err.message);
+              }
             } finally {
               setBssBusy(false);
             }

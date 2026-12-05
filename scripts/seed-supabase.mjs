@@ -161,13 +161,16 @@ async function seed() {
     }
   }
 
+  const adminPass = process.env.SEED_ADMIN_PASSWORD || crypto.randomBytes(18).toString('base64url');
+  const plannerPass = process.env.SEED_PLANNER_PASSWORD || crypto.randomBytes(18).toString('base64url');
+
   // Seed default profiles (idempotent by email)
   const defaultProfiles = [
     {
       id: '11111111-1111-4111-8111-111111111111',
       name: 'System Administrator',
       email: 'admin@voltgrid.ai',
-      password_hash: hashPassword('admin123'),
+      password_hash: hashPassword(adminPass),
       role: 'admin',
       organization: 'VoltGrid AI Operations',
       title: 'Lead Systems Architect',
@@ -178,7 +181,7 @@ async function seed() {
       id: '22222222-2222-4222-8222-222222222222',
       name: 'Karthik Patel',
       email: 'planner@voltgrid.ai',
-      password_hash: hashPassword('planner123'),
+      password_hash: hashPassword(plannerPass),
       role: 'user',
       organization: 'Urban Mobility Planning Team',
       title: 'Senior EV Infrastructure Planner',
