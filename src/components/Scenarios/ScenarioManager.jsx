@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { BookmarkCheck, Play, Trash2, Copy, Plus, Download, Share2, Sparkles, Sliders } from 'lucide-react';
 import Badge from '../Common/Badge.jsx';
+import { apiFetch } from '../../services/apiClient.js';
 
 const DEFAULT_SCENARIOS = [
   {
@@ -36,37 +37,54 @@ export default function ScenarioManager({
   onOpenPlanning,
   currentCityId
 }) {
-  const [scenarios, setScenarios] = useState(() => {
-    try {
-      const saved = localStorage.getItem('chargeopt_saved_scenarios');
-      return saved ? JSON.parse(saved) : DEFAULT_SCENARIOS;
-    } catch {
-      return DEFAULT_SCENARIOS;
-    }
-  });
-
+  const [scenarios, setScenarios] = useState(DEFAULT_SCENARIOS);
   const [copiedId, setCopiedId] = useState(null);
+  const [statusError, setStatusError] = useState('');
 
   useEffect(() => {
-    try {
-      localStorage.setItem('chargeopt_saved_scenarios', JSON.stringify(scenarios));
-    } catch (e) {
-      console.error(e);
-    }
-  }, [scenarios]);
+    let mounted = true;
+    (async () => {
+      try {
+        const data = await apiFetch('/api/scenarios');
+        if (mounted && Array.isArray(data?.scenarios) && data.scenarios.length > 0) {
+          setScenarios(data.scenarios);
+        }
+      } catch (err) {
+        console.warn('Could not load scenarios from backend:', err.message);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
-  const handleDelete = (id) => {
-    setScenarios(prev => prev.filter(s => s.id !== id));
+  const handleDelete = async (id) => {
+    setStatusError('');
+    try {
+      await apiFetch(`/api/scenarios?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      setScenarios(prev => prev.filter(s => s.id !== id));
+    } catch (err) {
+      setStatusError(err.message || 'Sign in as owner/admin to delete this scenario.');
+    }
   };
 
-  const handleDuplicate = (scenario) => {
-    const newScen = {
-      ...scenario,
-      id: `scen-${Date.now()}`,
-      name: `${scenario.name} (Copy)`,
-      createdAt: new Date().toISOString().split('T')[0]
-    };
-    setScenarios(prev => [newScen, ...prev]);
+  const handleDuplicate = async (scenario) => {
+    setStatusError('');
+    try {
+      const data = await apiFetch('/api/scenarios', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...scenario,
+          name: `${scenario.name} (Copy)`,
+          isPublic: true
+        })
+      });
+      if (data?.scenario) {
+        setScenarios(prev => [data.scenario, ...prev]);
+      }
+    } catch (err) {
+      setStatusError(err.message || 'Please sign in first to duplicate scenarios.');
+    }
   };
 
   const handleShare = (id) => {
@@ -98,6 +116,12 @@ export default function ScenarioManager({
           <span>Create New Scenario</span>
         </button>
       </div>
+
+      {statusError && (
+        <div className="bg-rose-950/50 border border-rose-800/80 text-rose-200 text-xs rounded-xl px-4 py-2.5">
+          {statusError}
+        </div>
+      )}
 
       {/* Scenario Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

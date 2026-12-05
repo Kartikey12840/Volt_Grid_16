@@ -1,80 +1,37 @@
 import { generateCandidateExplanation, generateScenarioSummary } from '../utils/explainer.js';
-
-const GEMINI_API_KEY = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_GEMINI_API_KEY) || '';
+import { apiFetch } from './apiClient.js';
 
 /**
- * Sends a structured prompt to Gemini API or returns deterministic insights if offline
+ * Sends a structured prompt to the secure backend /api/ai endpoint (using Gemini server-side),
+ * falling back to deterministic explainability if offline.
  */
 export async function askPlanningAssistant({ prompt, candidate, optimizationResult, cityData, history = [] }) {
-  // If no Gemini API key is configured or in fallback mode, use deterministic rule-based explainability
-  if (!GEMINI_API_KEY || GEMINI_API_KEY === 'DEMO_KEY') {
-    return getFallbackResponse({ prompt, candidate, optimizationResult, cityData });
-  }
-
   try {
-    const systemContext = `
-You are the Technical Planning Assistant for EV Infrastructure Placement.
-You assist city planners, state EV agencies, and charging network operators.
-Always base your response STRICTLY on the actual calculated data provided below.
-NEVER invent metrics. Clearly explain tradeoffs between Demand, Coverage Gap, Grid Headroom, and Utilization.
-
-CITY CONTEXT:
-- City: ${cityData.name}, ${cityData.state}
-- Baseline Coverage: ${cityData.baselineCoverage}%
-- Total EV Fleet Est: ${cityData.totalFleetEst?.toLocaleString()}
-
-ACTIVE OPTIMIZATION:
-${optimizationResult ? `
-- Objective: ${optimizationResult.objectiveName}
-- Selected Stations: ${optimizationResult.selectedCandidates.map(c => `${c.name} (Score: ${c.composite_score})`).join(', ')}
-- Coverage: ${optimizationResult.metrics.before.coverage}% -> ${optimizationResult.metrics.after.coverage}% (+${optimizationResult.metrics.impact.coverageLift}%)
-- Demand Served: ${optimizationResult.metrics.before.demandServed}% -> ${optimizationResult.metrics.after.demandServed}%
-- Modeled Utilization: ${optimizationResult.metrics.after.utilization}%
-` : 'No optimization scenario currently active.'}
-
-SELECTED CANDIDATE (IF ANY):
-${candidate ? `
-- Name: ${candidate.name}
-- Composite Score: ${candidate.composite_score}/100
-- Demand Index: ${candidate.demand_score}/100
-- Coverage Gap: ${candidate.coverage_gap_score}/100
-- Accessibility: ${candidate.accessibility_score}/100
-- Grid Fit: ${candidate.grid_fit_score}/100
-- Utilization Potential: ${candidate.utilization_score}%
-- Suggested Config: ${candidate.suggested_config}
-- Reasons: ${candidate.reasons.join('; ')}
-` : 'None'}
-`;
-
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${GEMINI_API_KEY}`, {
+    const data = await apiFetch('/api/ai', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        contents: [
-          { role: 'user', parts: [{ text: `${systemContext}
-
-USER QUESTION: ${prompt}` }] }
-        ],
-        generationConfig: {
-          temperature: 0.2,
-          maxOutputTokens: 500
-        }
+        prompt,
+        candidate,
+        optimizationResult,
+        cityData: cityData
+          ? {
+              id: cityData.id,
+              name: cityData.name,
+              state: cityData.state,
+              baselineCoverage: cityData.baselineCoverage,
+              totalFleetEst: cityData.totalFleetEst
+            }
+          : null,
+        history
       })
     });
 
-    if (!response.ok) {
-      throw new Error(`Gemini API error status: ${response.status}`);
-    }
-
-    const data = await response.json();
-    const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!reply) throw new Error('Empty response from Gemini');
-    return reply;
-
+    if (data?.reply) return data.reply;
   } catch (err) {
-    console.warn('Gemini API request failed, falling back to deterministic explanation:', err);
-    return getFallbackResponse({ prompt, candidate, optimizationResult, cityData });
+    console.warn('Backend /api/ai request failed, falling back to local explanation:', err.message);
   }
+
+  return getFallbackResponse({ prompt, candidate, optimizationResult, cityData });
 }
 
 function getFallbackResponse({ prompt, candidate, optimizationResult, cityData }) {

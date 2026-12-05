@@ -1,17 +1,19 @@
 /**
  * ThingsBoard IoT Telemetry Service
- * Connects to ThingsBoard Cloud (https://thingsboard.cloud) or a local ThingsBoard instance
- * to stream real-time hardware telemetry (potentiometer voltage, current sensor, temperature, cutoff relay).
+ * Routes hardware polling & control securely through the backend (/api/telemetry)
+ * so ESP32 device tokens are never exposed in the browser bundle.
  */
+import { apiFetch } from './apiClient.js';
 
 export const DEFAULT_TB_CONFIG = {
   enabled: true,
+  useServerBackend: true,
   host: 'https://thingsboard.cloud',
-  connectionType: 'token', // 'token' | 'deviceId' | 'dashboard'
-  token: 'FyGsRJonylOniqGvDEDT', // BAY 1 (Physical Breadboard ESP32) Access Token
-  bay2Token: 'dTzahdGn2KjpGFQCoER2', // BAY 2 (VS Code Wokwi ESP32) Access Token
-  deviceId: '', // ThingsBoard Device UUID (e.g. 78a9c2b0-...)
-  dashboardUrl: '', // Optional ThingsBoard Public Dashboard URL for iframe embed
+  connectionType: 'server', // 'server' | 'token' | 'deviceId' | 'dashboard'
+  token: '', // Optional manual override only
+  bay2Token: '', // Optional manual override only
+  deviceId: '',
+  dashboardUrl: '',
   keys: {
     voltage: 'voltage',
     current: 'current',
@@ -19,7 +21,7 @@ export const DEFAULT_TB_CONFIG = {
     power: 'power',
     status: 'status'
   },
-  pollIntervalMs: 1000
+  pollIntervalMs: 1500
 };
 
 export function getThingsBoardConfig() {
@@ -30,7 +32,7 @@ export function getThingsBoardConfig() {
       return {
         ...DEFAULT_TB_CONFIG,
         ...parsed,
-        pollIntervalMs: Math.min(parsed.pollIntervalMs || 1000, 1000)
+        pollIntervalMs: Math.max(1000, Math.min(parsed.pollIntervalMs || 1500, 5000))
       };
     }
   } catch (e) {
@@ -47,9 +49,6 @@ export function saveThingsBoardConfig(config) {
   }
 }
 
-/**
- * Normalizes host URL and removes trailing slashes
- */
 function cleanHostUrl(host) {
   if (!host) return 'https://thingsboard.cloud';
   let cleaned = host.trim().replace(/\/+$/, '');
@@ -60,162 +59,140 @@ function cleanHostUrl(host) {
 }
 
 /**
- * Fetches JSON from ThingsBoard, preferring /tb-proxy on thingsboard.cloud in browser
- * environments to avoid unnecessary CORS preflight failures, with direct fallback.
+ * Fetches live Bay 1 & Bay 2 telemetry from the secure backend API (/api/telemetry?mode=live),
+ * or falls back to custom manual host/token if the user explicitly configured custom override credentials.
  */
-async function fetchThingsBoardJson(apiPath, host, headers = { 'Accept': 'application/json' }) {
-  const canUseProxy = host.includes('thingsboard.cloud') && typeof window !== 'undefined';
-  const urls = canUseProxy
-    ? [`/tb-proxy${apiPath}`, `${host}${apiPath}`]
-    : [`${host}${apiPath}`];
+export async function fetchLiveTelemetryBundle(config) {
+  const hasCustomOverride =
+    config &&
+    config.useServerBackend === false &&
+    (config.token?.trim() || config.deviceId?.trim());
 
-  let lastError = null;
-  for (const url of urls) {
-    try {
-      const res = await fetch(url, { headers });
-      if (res.ok) {
-        return await res.json();
-      }
-      lastError = new Error(`ThingsBoard API returned HTTP ${res.status} (${res.statusText})`);
-    } catch (err) {
-      lastError = err;
-    }
+  if (!hasCustomOverride) {
+    return await apiFetch('/api/telemetry?mode=live');
   }
-  throw lastError || new Error('Failed to fetch from ThingsBoard');
+
+  const bay1 = await fetchThingsBoardTelemetry(config);
+  return { bay1, bay2: null, bay2Connected: false, serverTimestamp: new Date().toISOString() };
 }
 
-/**
- * Pushes desired multi-bay configuration / live peer power & SoC overrides to ThingsBoard client attributes
- * so the physical ESP32 BAY 1 node or Wokwi BAY 2 node picks them up cleanly on its MQTT sync cycle.
- */
-export async function pushThingsBoardAttributes(config, payload, overrideToken = null) {
-  const token = (overrideToken || config?.token || '').trim();
-  if (!token) {
-    throw new Error('Device Access Token required to control ESP32');
-  }
-  const host = cleanHostUrl(config?.host || 'https://thingsboard.cloud');
-  const apiPath = `/api/v1/${token}/attributes`;
-  const canUseProxy = host.includes('thingsboard.cloud') && typeof window !== 'undefined';
-  const urls = canUseProxy ? [`/tb-proxy${apiPath}`, `${host}${apiPath}`] : [`${host}${apiPath}`];
-
-  let lastError = null;
-  for (const url of urls) {
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      if (res.ok) return true;
-      lastError = new Error(`ThingsBoard HTTP ${res.status}`);
-    } catch (err) {
-      lastError = err;
-    }
-  }
-  throw lastError || new Error('Failed to push attributes to ThingsBoard');
-}
-
-/**
- * Fetches latest telemetry from ThingsBoard
- */
 export async function fetchThingsBoardTelemetry(config) {
-  if (!config) throw new Error('No configuration provided');
+  if (!config || config.useServerBackend !== false || (!config.token?.trim() && !config.deviceId?.trim())) {
+    const bundle = await apiFetch('/api/telemetry?mode=live');
+    return bundle.bay1;
+  }
+
   const host = cleanHostUrl(config.host || 'https://thingsboard.cloud');
 
-  // Build key list to query
-  const queriedKeys = [
-    config.keys?.voltage || 'voltage',
-    config.keys?.current || 'current',
-    config.keys?.temperature || 'temperature',
-    config.keys?.power || 'power',
-    config.keys?.status || 'status'
-  ];
-
-  // Method 1: Device Access Token (Direct ThingsBoard Device API)
-  if (config.connectionType === 'token' || (config.token && !config.deviceId)) {
-    if (!config.token) {
-      throw new Error('Device Access Token is empty');
-    }
-
-    const rawData = await fetchThingsBoardJson(
-      `/api/v1/${config.token.trim()}/attributes`,
-      host
-    );
-
-    const flat = {
-      ...(rawData?.client || {}),
-      ...(rawData?.shared || {}),
-      ...(typeof rawData === 'object' && !rawData.client && !rawData.shared ? rawData : {})
-    };
-
-    return formatTelemetryData(flat, config.keys || DEFAULT_TB_CONFIG.keys);
-  }
-
-  // Method 2: Device ID via ThingsBoard REST API
-  if (config.connectionType === 'deviceId' || config.deviceId) {
-    if (!config.deviceId) {
-      throw new Error('Device UUID is empty');
-    }
-
+  if (config.connectionType === 'deviceId' && config.deviceId?.trim()) {
+    const queriedKeys = [
+      config.keys?.voltage || 'voltage',
+      config.keys?.current || 'current',
+      config.keys?.temperature || 'temperature',
+      config.keys?.power || 'power',
+      config.keys?.status || 'status'
+    ];
     const keysParam = encodeURIComponent(queriedKeys.join(','));
-    const headers = { 'Accept': 'application/json' };
-    if (config.token) {
-      headers['X-Authorization'] = `Bearer ${config.token.trim()}`;
-    }
+    const headers = { Accept: 'application/json' };
+    if (config.token) headers['X-Authorization'] = `Bearer ${config.token.trim()}`;
 
-    const rawData = await fetchThingsBoardJson(
-      `/api/plugins/telemetry/DEVICE/${config.deviceId.trim()}/values/timeseries?keys=${keysParam}`,
-      host,
-      headers
-    );
-
-    // Format is { key: [{ ts: 12345, value: "32.4" }] }
+    const res = await fetch(`${host}/api/plugins/telemetry/DEVICE/${config.deviceId.trim()}/values/timeseries?keys=${keysParam}`, { headers });
+    if (!res.ok) throw new Error(`ThingsBoard HTTP ${res.status}`);
+    const rawData = await res.json();
     const flat = {};
     Object.keys(rawData || {}).forEach(k => {
-      if (Array.isArray(rawData[k]) && rawData[k].length > 0) {
-        flat[k] = rawData[k][0].value;
-      } else {
-        flat[k] = rawData[k];
-      }
+      flat[k] = Array.isArray(rawData[k]) && rawData[k].length > 0 ? rawData[k][0].value : rawData[k];
     });
-
     return formatTelemetryData(flat, config.keys || DEFAULT_TB_CONFIG.keys);
   }
 
-  throw new Error('Please configure a Device Access Token or Device ID');
+  const res = await fetch(`${host}/api/v1/${config.token.trim()}/attributes`, {
+    headers: { Accept: 'application/json' }
+  });
+  if (!res.ok) throw new Error(`ThingsBoard HTTP ${res.status}`);
+  const rawData = await res.json();
+  const flat = {
+    ...(rawData?.client || {}),
+    ...(rawData?.shared || {}),
+    ...(typeof rawData === 'object' && !rawData.client && !rawData.shared ? rawData : {})
+  };
+  return formatTelemetryData(flat, config.keys || DEFAULT_TB_CONFIG.keys);
 }
 
-/**
- * Diagnostic test to verify ThingsBoard host & credentials
- */
+export async function pushThingsBoardAttributes(config, payload) {
+  if (payload && ('reqBay1Soc' in payload || 'reqBay2Soc' in payload)) {
+    return await apiFetch('/api/telemetry?action=sync_dual_bay', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'sync_dual_bay',
+        bay1Soc: payload.reqBay1Soc ?? 50,
+        bay2Soc: payload.reqBay2Soc ?? 90
+      })
+    });
+  }
+
+  let command = 'START';
+  if (payload?.emergencyCutoff || payload?.status === 'TRIPPED') {
+    command = 'EMERGENCY_CUTOFF';
+  } else if (payload?.status === 'STOPPED' || payload?.breaker === 'OFF') {
+    command = 'STOP';
+  }
+
+  return await apiFetch('/api/telemetry?action=control', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'control', command, bay: 'BAY_1' })
+  });
+}
+
+export async function sendHardwareControl(command, bay = 'BAY_1') {
+  return await apiFetch('/api/telemetry?action=control', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'control', command, bay })
+  });
+}
+
+export async function syncDualBayBackend(bay1Soc, bay2Soc) {
+  return await apiFetch('/api/telemetry?action=sync_dual_bay', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'sync_dual_bay', bay1Soc, bay2Soc })
+  });
+}
+
+export async function fetchTelemetryHistory(bay = 'BAY_1', hours = 24) {
+  return await apiFetch(`/api/telemetry?mode=history&bay=${encodeURIComponent(bay)}&hours=${hours}`);
+}
+
+export async function acknowledgeAlert(alertId) {
+  return await apiFetch('/api/telemetry?action=ack_alert', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'ack_alert', alertId })
+  });
+}
+
 export async function testThingsBoardConnection(config) {
   try {
     const data = await fetchThingsBoardTelemetry(config);
     return {
       success: true,
-      message: 'Successfully connected to ThingsBoard! Live telemetry received.',
+      message: 'Successfully connected to ThingsBoard via secure backend! Live telemetry received.',
       sampleData: data
     };
   } catch (err) {
     return {
       success: false,
-      message: err.message || 'Failed to reach ThingsBoard server. Check host URL, device token, and internet connection.',
+      message: err.message || 'Failed to reach ThingsBoard server.',
       error: err
     };
   }
 }
 
-/**
- * Formats raw ThingsBoard payload into typed telemetry
- */
-function formatTelemetryData(raw, keysMap) {
+function formatTelemetryData(raw, keysMap = {}) {
   const kVoltage = keysMap.voltage || 'voltage';
   const kCurrent = keysMap.current || 'current';
   const kTemp = keysMap.temperature || 'temperature';
   const kPower = keysMap.power || 'power';
   const kStatus = keysMap.status || 'status';
 
-  // Flexible match helper
   const findVal = (primaryKey, aliases = []) => {
     if (raw[primaryKey] !== undefined) return raw[primaryKey];
     for (const a of aliases) {
@@ -239,7 +216,6 @@ function formatTelemetryData(raw, keysMap) {
   const powerWatts = rawPowerNum !== null && !isNaN(rawPowerNum) ? Math.round(rawPowerNum) : null;
   let power = powerWatts;
   if (power !== null && power > 500) {
-    // Keep high-level station kW gauge scaled when telemetry reports Watts (e.g. 3000W -> 3 kW)
     power = parseFloat((power / 1000).toFixed(2));
   }
 
@@ -250,8 +226,6 @@ function formatTelemetryData(raw, keysMap) {
       status = 'STOPPED';
     } else if (str.includes('TRIP') || str.includes('WARN') || str.includes('EMERGENCY') || str.includes('DEFER')) {
       status = 'TRIPPED';
-    } else {
-      status = 'ONLINE';
     }
   } else if (temperature !== null && temperature >= 60) {
     status = 'TRIPPED';
@@ -291,19 +265,11 @@ function formatTelemetryData(raw, keysMap) {
   };
 }
 
-/**
- * Generates simulated fluctuating hardware readings for demo/testing mode
- */
 export function generateMockHardwarePacket(prev = { voltage: 415, temperature: 32.5, power: 180 }) {
-  // Potentiometer small jitter +/- 2V
   const vJitter = (Math.random() - 0.5) * 3;
   const voltage = Math.min(460, Math.max(380, Math.round((prev.voltage || 415) + vJitter)));
-
-  // Temperature slight thermal drift
   const tJitter = (Math.random() - 0.48) * 0.4;
   const temperature = parseFloat(Math.min(55, Math.max(28, (prev.temperature || 32.5) + tJitter)).toFixed(1));
-
-  // Current calculated based on 180kW nominal load
   const power = prev.power || 180;
   const current = Math.round((power * 1000) / voltage);
 

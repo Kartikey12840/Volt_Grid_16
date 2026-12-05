@@ -1,0 +1,132 @@
+import { GoogleGenAI } from '@google/genai';
+import { getSupabaseAdmin } from './_lib/supabase.js';
+import { sendJson, sendError, readJsonBody } from './_lib/http.js';
+
+function buildFallbackReply({ prompt, candidate, optimizationResult, cityData, alerts = [], latestBay1 = null }) {
+  const p = String(prompt || '').toLowerCase();
+
+  if (p.includes('alert') || p.includes('temp') || p.includes('hardware') || p.includes('fault')) {
+    if (alerts.length > 0) {
+      const top = alerts[0];
+      return `**Latest Hardware Diagnostic:** ${top.message} (${top.severity} on ${top.bay_id}). ` +
+        (latestBay1
+          ? `Current Bay 1 telemetry: ${latestBay1.voltage ?? '--'}V, ${latestBay1.current_a ?? '--'}A, ${latestBay1.temperature_c ?? '--'}°C, ${latestBay1.power_w ?? '--'}W.`
+          : 'Check the IoT Hardware Telemetry tab for live breaker controls.');
+    }
+    if (latestBay1) {
+      return `**Live Hardware Telemetry Summary:** Bay 1 is currently at **${latestBay1.voltage ?? '--'}V**, **${latestBay1.current_a ?? '--'}A**, **${latestBay1.temperature_c ?? '--'}°C**, **${latestBay1.power_w ?? '--'}W** (${latestBay1.bay_status || 'ONLINE'}) with zero active thermal/overload alerts.`;
+    }
+  }
+
+  if (p.includes('why') && candidate) {
+    return `### Why ${candidate.name} is Ranked #${candidate.rank || 1} (Score: ${candidate.composite_score}/100)\n` +
+      `- **Demand Index:** ${candidate.demand_score}/100\n` +
+      `- **Coverage Gap:** ${candidate.coverage_gap_score}/100\n` +
+      `- **Grid Fit:** ${candidate.grid_fit_score}/100\n` +
+      `- **Recommended Config:** ${candidate.suggested_config}\n` +
+      (candidate.reasons?.length ? `\n**Key Rationale:** ${candidate.reasons.join('; ')}.` : '');
+  }
+
+  if (optimizationResult?.selectedCandidates?.length) {
+    const names = optimizationResult.selectedCandidates.map((c, i) => `#${i + 1} ${c.name} (${c.composite_score}/100)`).join(', ');
+    return `### ${cityData?.name || 'City'} Deployment Plan (${optimizationResult.objectiveName || 'Coverage'})\n` +
+      `- **Selected Hubs:** ${names}\n` +
+      `- **Coverage Lift:** ${optimizationResult.metrics?.before?.coverage}% → **${optimizationResult.metrics?.after?.coverage}%** (+${optimizationResult.metrics?.impact?.coverageLift}%)\n` +
+      `- **Demand Served:** ${optimizationResult.metrics?.before?.demandServed}% → **${optimizationResult.metrics?.after?.demandServed}%**`;
+  }
+
+  return `VoltGrid AI analyzed **${cityData?.name || 'the active city'}** across demand density, coverage gaps, road accessibility, and grid headroom. Ask about any ranked candidate site, coverage tradeoffs, or live Bay 1/Bay 2 hardware telemetry.`;
+}
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') {
+    return sendError(res, 405, 'Method not allowed');
+  }
+
+  try {
+    const body = await readJsonBody(req);
+    const { prompt, candidate, optimizationResult, cityData } = body;
+    if (!prompt || !String(prompt).trim()) {
+      return sendError(res, 400, 'prompt is required');
+    }
+
+    const supabase = getSupabaseAdmin();
+    const [alertsRes, bay1Res] = await Promise.all([
+      supabase.from('hardware_alerts').select('*').order('created_at', { ascending: false }).limit(5),
+      supabase.from('telemetry_logs').select('*').eq('bay_id', 'BAY_1').order('recorded_at', { ascending: false }).limit(1)
+    ]);
+
+    const alerts = alertsRes.data || [];
+    const latestBay1 = bay1Res.data?.[0] || null;
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey || apiKey === 'DEMO_KEY') {
+      return sendJson(res, 200, {
+        reply: buildFallbackReply({ prompt, candidate, optimizationResult, cityData, alerts, latestBay1 }),
+        source: 'deterministic-fallback'
+      });
+    }
+
+    const systemInstruction = `You are the Technical Planning & Smart-Grid AI Assistant for VoltGrid AI.
+Base every metric strictly on the verified JSON context provided below. Never invent numbers.
+Keep answers concise, structured with bullet points, and actionable for EV planners and grid engineers.`;
+
+    const contextPayload = {
+      city: cityData ? {
+        name: cityData.name,
+        state: cityData.state,
+        baselineCoverage: cityData.baselineCoverage,
+        totalFleetEst: cityData.totalFleetEst
+      } : null,
+      optimization: optimizationResult ? {
+        objective: optimizationResult.objectiveName,
+        stationCount: optimizationResult.stationCount,
+        metrics: optimizationResult.metrics,
+        selectedCandidates: (optimizationResult.selectedCandidates || []).map(c => ({
+          name: c.name,
+          composite_score: c.composite_score,
+          marginalLift: c.marginalLift || c.estimated_coverage_lift
+        }))
+      } : null,
+      selectedCandidate: candidate ? {
+        name: candidate.name,
+        composite_score: candidate.composite_score,
+        demand_score: candidate.demand_score,
+        coverage_gap_score: candidate.coverage_gap_score,
+        accessibility_score: candidate.accessibility_score,
+        grid_fit_score: candidate.grid_fit_score,
+        suggested_config: candidate.suggested_config,
+        reasons: candidate.reasons
+      } : null,
+      liveHardwareTelemetry: latestBay1,
+      recentHardwareAlerts: alerts
+    };
+
+    try {
+      const client = new GoogleGenAI({ apiKey });
+      const interaction = await client.interactions.create({
+        model: 'gemini-3.8-flash',
+        system_instruction: systemInstruction,
+        input: `CONTEXT JSON:\n${JSON.stringify(contextPayload)}\n\nUSER QUESTION: ${prompt}`,
+        generation_config: {
+          temperature: 0.2,
+          max_output_tokens: 600
+        },
+        store: false
+      });
+
+      const reply = interaction?.output_text;
+      if (!reply) throw new Error('Empty response from Gemini');
+
+      return sendJson(res, 200, { reply, source: 'gemini-3.8-flash' });
+    } catch (aiErr) {
+      console.warn('Gemini backend call failed, using fallback:', aiErr.message);
+      return sendJson(res, 200, {
+        reply: buildFallbackReply({ prompt, candidate, optimizationResult, cityData, alerts, latestBay1 }),
+        source: 'deterministic-fallback'
+      });
+    }
+  } catch (err) {
+    return sendError(res, 500, err.message || 'AI Assistant API error');
+  }
+}

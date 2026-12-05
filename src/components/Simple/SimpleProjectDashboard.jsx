@@ -32,7 +32,12 @@ import {
   Radio,
   Check,
   X,
-  Sparkles
+  Sparkles,
+  BookmarkCheck,
+  ShieldCheck as ShieldIcon,
+  LogIn,
+  LogOut,
+  History
 } from 'lucide-react';
 import { CITIES_LIST, getCityData } from '../../data/cities.js';
 import { runOptimization } from '../../utils/optimizer.js';
@@ -41,32 +46,76 @@ import { OBJECTIVES } from '../../data/types.js';
 import { MAP_PROVIDERS } from '../../data/mapProviders.js';
 import { DEFAULT_HOURLY_BUSYNESS } from '../../data/hardwareData.js';
 import { downloadScenarioCSV, printScenarioReport } from '../../utils/export.js';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { apiFetch } from '../../services/apiClient.js';
+import AIAssistantDrawer from '../AI/AIAssistantDrawer.jsx';
 import {
   getThingsBoardConfig,
   saveThingsBoardConfig,
-  fetchThingsBoardTelemetry,
-  pushThingsBoardAttributes,
+  fetchLiveTelemetryBundle,
+  fetchTelemetryHistory,
+  sendHardwareControl,
+  syncDualBayBackend,
+  acknowledgeAlert,
   testThingsBoardConnection,
   DEFAULT_TB_CONFIG
 } from '../../services/thingsboard.js';
 
-export default function SimpleProjectDashboard() {
+export default function SimpleProjectDashboard({
+  initialScenario = null,
+  onOpenAuth,
+  onNavigateView,
+  onSaveScenarioRemote
+}) {
+  const { currentUser, isAuthenticated, isAdmin, logout } = useAuth();
   // 1. Navigation Tab: 'map' | 'directory' | 'hardware' | 'swap' | 'balancer' | 'analytics'
   const [activeTab, setActiveTab] = useState('map');
 
   // 2. City & Optimization State
-  const [currentCityId, setCurrentCityId] = useState('bengaluru');
-  const [stationCount, setStationCount] = useState(3);
-  const [objectiveId, setObjectiveId] = useState('max_coverage');
+  const [currentCityId, setCurrentCityId] = useState(initialScenario?.cityId || 'bengaluru');
+  const [stationCount, setStationCount] = useState(initialScenario?.stationCount || 3);
+  const [objectiveId, setObjectiveId] = useState(initialScenario?.objective || 'max_coverage');
   const [selectedCandidateId, setSelectedCandidateId] = useState(null);
   const [selectedStationId, setSelectedStationId] = useState(null);
   const [baseMap, setBaseMap] = useState('google_roadmap');
+  const [mapFallbackNote, setMapFallbackNote] = useState('');
   const [showDemandZones, setShowDemandZones] = useState(true);
   const [showCoverageCircles, setShowCoverageCircles] = useState(true);
   const [directoryFilter, setDirectoryFilter] = useState('all'); // 'all' | 'selected' | 'remaining'
   const [directorySearch, setDirectorySearch] = useState('');
+  const [isAIOpen, setIsAIOpen] = useState(false);
+  const [remoteCityData, setRemoteCityData] = useState(null);
 
-  const cityData = useMemo(() => getCityData(currentCityId), [currentCityId]);
+  useEffect(() => {
+    if (initialScenario) {
+      if (initialScenario.cityId) setCurrentCityId(initialScenario.cityId);
+      if (initialScenario.stationCount) setStationCount(initialScenario.stationCount);
+      if (initialScenario.objective) setObjectiveId(initialScenario.objective);
+    }
+  }, [initialScenario]);
+
+  useEffect(() => {
+    let mounted = true;
+    setRemoteCityData(null);
+    (async () => {
+      try {
+        const res = await apiFetch(`/api/cities?id=${encodeURIComponent(currentCityId)}`);
+        if (mounted && res?.city) {
+          setRemoteCityData(res.city);
+        }
+      } catch {
+        // fallback gracefully to local city bundle
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [currentCityId]);
+
+  const cityData = useMemo(
+    () => remoteCityData || getCityData(currentCityId),
+    [remoteCityData, currentCityId]
+  );
 
   const activeObjective = OBJECTIVES[objectiveId] || OBJECTIVES.max_coverage;
 
@@ -158,46 +207,86 @@ export default function SimpleProjectDashboard() {
   const [tbBay2Connected, setTbBay2Connected] = useState(false);
   const [viewEmbedDashboard, setViewEmbedDashboard] = useState(false);
 
-  // 5b. Live 2-Bay Edge AI Load Balancer State (Physical BAY 1 + Wokwi BAY 2)
+  // 5b. Live 2-Bay Edge AI Load Balancer State + History/Alerts + Live BSS State
   const [dualBay1Soc, setDualBay1Soc] = useState(50);
   const [dualBay2Soc, setDualBay2Soc] = useState(90);
   const [isSyncingDualBay, setIsSyncingDualBay] = useState(false);
   const [dualBaySyncNote, setDualBaySyncNote] = useState('');
+  const [telemetryHistory, setTelemetryHistory] = useState([]);
+  const [hardwareAlerts, setHardwareAlerts] = useState([]);
+  const [controlFeedback, setControlFeedback] = useState('');
+  const [bssData, setBssData] = useState(null);
+  const [bssBusy, setBssBusy] = useState(false);
+  const [bssMessage, setBssMessage] = useState('');
+  const [bssVehicleReg, setBssVehicleReg] = useState('KA-01-EV-2026');
   const lastCrossSyncRef = useRef('');
 
-  const syncDualBaySoCToBothNodes = async (b1Soc, b2Soc, b1Data = tbLiveMetrics, b2Data = tbBay2Metrics) => {
+  const loadBssState = async (targetCityId = currentCityId) => {
+    try {
+      const res = await apiFetch(`/api/bss?cityId=${encodeURIComponent(targetCityId)}`);
+      if (res?.slots) setBssData(res);
+    } catch {
+      // keep existing UI state if offline
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'swap') {
+      loadBssState(currentCityId);
+    }
+  }, [activeTab, currentCityId]);
+
+  const loadTelemetryHistory = async () => {
+    try {
+      const res = await fetchTelemetryHistory('BAY_1', 24);
+      if (Array.isArray(res?.history)) setTelemetryHistory(res.history);
+      if (Array.isArray(res?.alerts)) setHardwareAlerts(res.alerts);
+    } catch {
+      // ignore if offline
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'hardware' || activeTab === 'balancer') {
+      loadTelemetryHistory();
+    }
+  }, [activeTab]);
+
+  const handleHardwareCommand = async (command, bay = 'BAY_1') => {
+    setControlFeedback(`Sending ${command} to ${bay}...`);
+    try {
+      await sendHardwareControl(command, bay);
+      setControlFeedback(`Sent ${command} to ${bay} via secure backend.`);
+      await loadTelemetryHistory();
+    } catch (err) {
+      if (err.status === 401 && onOpenAuth) {
+        setControlFeedback('Sign in required to send hardware breaker commands.');
+        onOpenAuth();
+      } else {
+        setControlFeedback(`Control error: ${err.message}`);
+      }
+    }
+  };
+
+  const syncDualBaySoCToBothNodes = async (b1Soc, b2Soc) => {
     setDualBay1Soc(b1Soc);
     setDualBay2Soc(b2Soc);
     setIsSyncingDualBay(true);
-    setDualBaySyncNote('Syncing real Bay 1 (COM5) ↔ Bay 2 (VS Code Wokwi)...');
+    setDualBaySyncNote('Syncing real Bay 1 (COM5) ↔ Bay 2 (VS Code Wokwi) via server...');
     try {
-      const b2Token = tbConfig.bay2Token || DEFAULT_TB_CONFIG.bay2Token;
-      const b2OnlineCharging = Boolean(b2Data && b2Data.bayStatus === 'CHARGING');
-      const b1OnlineCharging = Boolean(b1Data && b1Data.bayStatus === 'CHARGING');
-
-      await Promise.all([
-        pushThingsBoardAttributes(tbConfig, {
-          reqBay1Soc: b1Soc,
-          reqBay2Soc: b2Soc,
-          reqBay2PowerW: b2OnlineCharging ? (b2Data?.powerWatts ?? 0) : 0,
-          reqBay2Active: b2OnlineCharging,
-          reqBay2DurationMin: b2Data?.predictedDurationMin ?? 0
-        }),
-        pushThingsBoardAttributes(tbConfig, {
-          reqBay1Soc: b1Soc,
-          reqBay2Soc: b2Soc,
-          reqBay1PowerW: b1OnlineCharging ? (b1Data?.powerWatts ?? 0) : 0,
-          reqBay1Active: b1OnlineCharging,
-          reqBay1DurationMin: b1Data?.predictedDurationMin ?? 0
-        }, b2Token)
-      ]);
+      await syncDualBayBackend(b1Soc, b2Soc);
       if (!isLiveActive) {
         setIsLiveActive(true);
         setTbStatus('CONNECTING');
       }
-      setDualBaySyncNote('Synced SoC & live peer loads to both BAY 1 and BAY 2!');
+      setDualBaySyncNote(`Synced Bay 1 (${b1Soc}%) & Bay 2 (${b2Soc}%) via secure backend!`);
     } catch (err) {
-      setDualBaySyncNote(`Sync error: ${err.message}`);
+      if (err.status === 401 && onOpenAuth) {
+        setDualBaySyncNote('Sign in required to push SoC changes to live ESP32 hardware.');
+        onOpenAuth();
+      } else {
+        setDualBaySyncNote(`Sync error: ${err.message}`);
+      }
     } finally {
       setIsSyncingDualBay(false);
     }
@@ -221,7 +310,7 @@ export default function SimpleProjectDashboard() {
     lastCrossSyncRef.current = '';
   };
 
-  // Live polling effect for ThingsBoard (Simultaneously polls BAY 1 Physical + BAY 2 VS Code Wokwi)
+  // Live polling effect via secure backend (/api/telemetry?mode=live)
   useEffect(() => {
     if (!isLiveActive) return;
 
@@ -231,69 +320,30 @@ export default function SimpleProjectDashboard() {
       if (inFlight) return;
       inFlight = true;
       try {
-        const bay2Cfg = {
-          ...tbConfig,
-          connectionType: 'token',
-          deviceId: '',
-          token: tbConfig.bay2Token || DEFAULT_TB_CONFIG.bay2Token
-        };
-
-        const [bay1Result, bay2Result] = await Promise.allSettled([
-          fetchThingsBoardTelemetry(tbConfig),
-          fetchThingsBoardTelemetry(bay2Cfg)
-        ]);
-
+        const bundle = await fetchLiveTelemetryBundle(tbConfig);
         if (!isMounted) return;
 
-        if (bay1Result.status === 'fulfilled') {
-          const data = bay1Result.value;
-          setTbStatus('CONNECTED');
-          setTbError(null);
-          setTbLastUpdated(data.timestamp);
-          setTbRawPayload(data.rawPayload);
-          setTbLiveMetrics(data);
+        const data = bundle?.bay1;
+        if (!data) throw new Error('No BAY 1 telemetry received');
 
-          if (data.temperature >= 45 && data.loadDecision === 'DEFER') {
-            setSystemStatus('TRIPPED');
-          } else {
-            setSystemStatus(data.status || 'ONLINE');
-          }
+        setTbStatus('CONNECTED');
+        setTbError(null);
+        setTbLastUpdated(data.timestamp);
+        setTbRawPayload(data.rawPayload);
+        setTbLiveMetrics(data);
+
+        if (data.temperature >= 45 && data.loadDecision === 'DEFER') {
+          setSystemStatus('TRIPPED');
         } else {
-          throw bay1Result.reason;
+          setSystemStatus(data.status || 'ONLINE');
         }
 
-        const b2Data = bay2Result.status === 'fulfilled' ? bay2Result.value : null;
-        const b2HasTelemetry = Boolean(b2Data && (b2Data.rawPayload?.bayId === 'BAY 2' || b2Data.bayStatus));
+        const b2HasTelemetry = Boolean(bundle?.bay2Connected && bundle?.bay2);
         setTbBay2Connected(b2HasTelemetry);
-        setTbBay2Metrics(b2HasTelemetry ? b2Data : null);
+        setTbBay2Metrics(b2HasTelemetry ? bundle.bay2 : null);
 
-        // Real-time Peer Exchange: forward real Wokwi BAY 2 telemetry -> BAY 1 and real Breadboard BAY 1 -> BAY 2
-        if (bay1Result.status === 'fulfilled' && b2HasTelemetry) {
-          const b1Data = bay1Result.value;
-          const b1Charging = b1Data.bayStatus === 'CHARGING';
-          const b2Charging = b2Data.bayStatus === 'CHARGING';
-          const signature = `${b1Charging}:${b1Data.powerWatts ?? 0}:${b1Data.predictedDurationMin ?? 0}|${b2Charging}:${b2Data.powerWatts ?? 0}:${b2Data.predictedDurationMin ?? 0}|${dualBay1Soc}:${dualBay2Soc}`;
-
-          if (signature !== lastCrossSyncRef.current) {
-            lastCrossSyncRef.current = signature;
-            Promise.allSettled([
-              pushThingsBoardAttributes(tbConfig, {
-                reqBay1Soc: dualBay1Soc,
-                reqBay2Soc: dualBay2Soc,
-                reqBay2PowerW: b2Charging ? (b2Data.powerWatts ?? 0) : 0,
-                reqBay2Active: b2Charging,
-                reqBay2DurationMin: b2Data.predictedDurationMin ?? 0
-              }),
-              pushThingsBoardAttributes(tbConfig, {
-                reqBay1Soc: dualBay1Soc,
-                reqBay2Soc: dualBay2Soc,
-                reqBay1PowerW: b1Charging ? (b1Data.powerWatts ?? 0) : 0,
-                reqBay1Active: b1Charging,
-                reqBay1DurationMin: b1Data.predictedDurationMin ?? 0
-              }, bay2Cfg.token)
-            ]);
-          }
-        }
+        // Refresh persisted DB history periodically
+        loadTelemetryHistory();
       } catch (err) {
         if (!isMounted) return;
         setTbError(err.message || 'ThingsBoard connection error');
@@ -304,7 +354,7 @@ export default function SimpleProjectDashboard() {
     };
 
     poll();
-    const interval = setInterval(poll, tbConfig.pollIntervalMs || 1000);
+    const interval = setInterval(poll, tbConfig.pollIntervalMs || 1500);
 
     return () => {
       isMounted = false;
@@ -342,7 +392,16 @@ export default function SimpleProjectDashboard() {
     });
 
     const provider = MAP_PROVIDERS[baseMap] || MAP_PROVIDERS.google_roadmap;
-    baseTileLayerRef.current = L.tileLayer(provider.url, provider.options).addTo(map);
+    const tileLayer = L.tileLayer(provider.url, provider.options).addTo(map);
+    let tileErrors = 0;
+    tileLayer.on('tileerror', () => {
+      tileErrors += 1;
+      if (tileErrors >= 3 && baseMap !== 'osm') {
+        setBaseMap('osm');
+        setMapFallbackNote('Google map tiles throttled — switched automatically to OpenStreetMap fallback.');
+      }
+    });
+    baseTileLayerRef.current = tileLayer;
     markersLayerRef.current = L.layerGroup().addTo(map);
 
     mapInstanceRef.current = map;
@@ -506,8 +565,8 @@ export default function SimpleProjectDashboard() {
             </div>
           </div>
 
-          {/* City Selector */}
-          <div className="flex items-center gap-2">
+          {/* City Selector + Platform Actions */}
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-semibold text-slate-500">City:</span>
             <select
               value={currentCityId}
@@ -520,6 +579,74 @@ export default function SimpleProjectDashboard() {
                 </option>
               ))}
             </select>
+
+            <button
+              type="button"
+              onClick={() => setIsAIOpen(true)}
+              className="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold flex items-center gap-1 transition-all"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>AI Assistant</span>
+            </button>
+
+            {onSaveScenarioRemote && (
+              <button
+                type="button"
+                onClick={() => onSaveScenarioRemote({ cityData, optimizationResult })}
+                className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold flex items-center gap-1 transition-all"
+              >
+                <BookmarkCheck className="w-3.5 h-3.5" />
+                <span>Save Plan</span>
+              </button>
+            )}
+
+            {onNavigateView && (
+              <button
+                type="button"
+                onClick={() => onNavigateView('scenarios')}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-all"
+              >
+                Scenarios
+              </button>
+            )}
+
+            {onNavigateView && isAdmin && (
+              <button
+                type="button"
+                onClick={() => onNavigateView('admin_console')}
+                className="px-2.5 py-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-xs font-bold flex items-center gap-1 transition-all"
+              >
+                <ShieldIcon className="w-3.5 h-3.5" />
+                <span>Admin</span>
+              </button>
+            )}
+
+            {isAuthenticated ? (
+              <div className="flex items-center gap-1.5 pl-1">
+                <span className="text-xs font-bold text-slate-700 bg-slate-100 px-2.5 py-1.5 rounded-lg border border-slate-200">
+                  {currentUser?.avatar || '🧭'} {currentUser?.name?.split(' ')[0]}
+                </span>
+                <button
+                  type="button"
+                  onClick={logout}
+                  title="Sign Out"
+                  className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 transition-all"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              onOpenAuth && (
+                <button
+                  type="button"
+                  onClick={onOpenAuth}
+                  className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1 shadow-sm transition-all"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>Sign In</span>
+                </button>
+              )
+            )}
           </div>
         </div>
 
@@ -552,6 +679,12 @@ export default function SimpleProjectDashboard() {
 
       {/* 2. MAIN BODY CONTENT */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-6">
+        {mapFallbackNote && (
+          <div className="bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-xl px-4 py-2 flex items-center justify-between">
+            <span>{mapFallbackNote}</span>
+            <button type="button" onClick={() => setMapFallbackNote('')} className="font-bold text-amber-700 hover:text-amber-900">✕</button>
+          </div>
+        )}
 
         {/* ============================================================== */}
         {/* TAB 1: INTERACTIVE MAP & PLACEMENT OPTIMIZATION                */}
@@ -1602,18 +1735,125 @@ export default function SimpleProjectDashboard() {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {renderHardwareBayCard(
                   'BAY 1 — Physical Breadboard (COM5)',
-                  `Token: ${tbConfig.token || 'FyGsRJonylOniqGvDEDT'}`,
+                  'Secured via /api/telemetry (Server Env Token)',
                   b1Online,
                   tbLiveMetrics,
                   'blue'
                 )}
                 {renderHardwareBayCard(
                   'BAY 2 — VS Code Wokwi ESP32',
-                  `Token: ${tbConfig.bay2Token || DEFAULT_TB_CONFIG.bay2Token}`,
+                  'Secured via /api/telemetry (Server Env Token)',
                   b2Online,
                   tbBay2Metrics,
                   'indigo'
                 )}
+              </div>
+
+              {/* Authenticated Remote Breaker Controls */}
+              <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Remote Circuit Breaker Control (BAY 1)</h4>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {controlFeedback || 'Authenticated operators can start, stop, or trigger emergency cutoff on the ESP32 relay.'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleHardwareCommand('START', 'BAY_1')}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    START
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleHardwareCommand('STOP', 'BAY_1')}
+                    className="px-3 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1"
+                  >
+                    <Square className="w-3.5 h-3.5" />
+                    STOP
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleHardwareCommand('EMERGENCY_CUTOFF', 'BAY_1')}
+                    className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1"
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    EMERGENCY CUTOFF
+                  </button>
+                </div>
+              </div>
+
+              {/* Persisted Telemetry History & Hardware Alerts */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <History className="w-4 h-4 text-blue-600" />
+                      Recent Database Telemetry Snapshots (BAY 1)
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={loadTelemetryHistory}
+                      className="text-[11px] font-bold text-blue-600 hover:underline"
+                    >
+                      Refresh
+                    </button>
+                  </div>
+                  {telemetryHistory.length === 0 ? (
+                    <p className="text-xs text-slate-500">Connect Live Bays to begin recording time-series snapshots to PostgreSQL.</p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                      {telemetryHistory.slice(-8).reverse().map((row) => (
+                        <div key={row.id} className="bg-white border border-slate-200/80 rounded-lg px-2.5 py-1.5 flex items-center justify-between text-[11px] font-mono">
+                          <span className="text-slate-500">{new Date(row.recorded_at).toLocaleTimeString()}</span>
+                          <span className="text-slate-800 font-bold">{row.voltage ?? '--'}V • {row.current_a ?? '--'}A • {row.temperature_c ?? '--'}°C</span>
+                          <span className="text-blue-700 font-bold">{row.power_w ?? 0}W</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-4 space-y-3">
+                  <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4 text-amber-600" />
+                    Thermal &amp; Overload Alerts ({hardwareAlerts.filter(a => !a.acknowledged).length} Active)
+                  </h4>
+                  {hardwareAlerts.length === 0 ? (
+                    <p className="text-xs text-emerald-700 font-medium">No thermal warnings (≥48°C), cutoffs (≥60°C), or load trips recorded.</p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                      {hardwareAlerts.slice(0, 6).map((alert) => (
+                        <div key={alert.id} className={`rounded-lg px-2.5 py-2 border text-xs flex items-center justify-between gap-2 ${
+                          alert.severity === 'CRITICAL' ? 'bg-rose-50 border-rose-200 text-rose-900' : 'bg-amber-50 border-amber-200 text-amber-900'
+                        }`}>
+                          <div>
+                            <strong className="block text-[11px]">{alert.alert_type}</strong>
+                            <span className="text-[11px]">{alert.message}</span>
+                          </div>
+                          {!alert.acknowledged && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await acknowledgeAlert(alert.id);
+                                  await loadTelemetryHistory();
+                                } catch (err) {
+                                  if (err.status === 401 && onOpenAuth) onOpenAuth();
+                                }
+                              }}
+                              className="px-2 py-1 rounded bg-white border border-slate-200 text-[10px] font-bold text-slate-700 hover:bg-slate-100"
+                            >
+                              Ack
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>
@@ -1623,73 +1863,206 @@ export default function SimpleProjectDashboard() {
         {/* ============================================================== */}
         {/* TAB 4: BATTERY SWAPPING STATION (BSS) INVENTORY & PROBABILITY   */}
         {/* ============================================================== */}
-        {activeTab === 'swap' && (
+        {activeTab === 'swap' && (() => {
+          const slots = bssData?.slots || Array.from({ length: 20 }, (_, idx) => ({
+            slot_number: idx + 1,
+            status: idx < 14 ? 'charged' : idx < 18 ? 'charging' : 'empty',
+            pack_soc_pct: idx < 14 ? 100 : idx < 18 ? 72 : 15
+          }));
+          const summary = bssData?.summary || {
+            charged: slots.filter(s => s.status === 'charged').length,
+            charging: slots.filter(s => s.status === 'charging').length,
+            empty: slots.filter(s => s.status === 'empty').length,
+            swapProbability: 92,
+            availabilityLabel: 'High Availability'
+          };
+          const reservations = bssData?.reservations || [];
+
+          const handleSlotAction = async (slot) => {
+            if (bssBusy) return;
+            setBssBusy(true);
+            setBssMessage('');
+            try {
+              const isReserved = slot.reserved_until && new Date(slot.reserved_until) > new Date();
+              if (isReserved) {
+                await apiFetch('/api/bss?action=complete', {
+                  method: 'POST',
+                  body: JSON.stringify({ action: 'complete', cityId: currentCityId, slotNumber: slot.slot_number })
+                });
+                setBssMessage(`Completed 2-min swap on Slot #${slot.slot_number}. Empty pack queued for recharge.`);
+              } else if (slot.status === 'charged') {
+                await apiFetch('/api/bss?action=reserve', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    action: 'reserve',
+                    cityId: currentCityId,
+                    slotNumber: slot.slot_number,
+                    driverName: currentUser?.name || 'Fleet Driver',
+                    vehicleReg: bssVehicleReg
+                  })
+                });
+                setBssMessage(`Reserved Slot #${slot.slot_number} for ${bssVehicleReg} (valid 15 mins). Click again to complete swap!`);
+              } else {
+                setBssMessage(`Slot #${slot.slot_number} is currently ${slot.status} (${slot.pack_soc_pct}% SoC).`);
+              }
+              await loadBssState(currentCityId);
+            } catch (err) {
+              setBssMessage(err.message || 'Could not update slot');
+            } finally {
+              setBssBusy(false);
+            }
+          };
+
+          const handleRechargeTick = async () => {
+            setBssBusy(true);
+            try {
+              await apiFetch('/api/bss?action=recharge_tick', {
+                method: 'POST',
+                body: JSON.stringify({ action: 'recharge_tick', cityId: currentCityId })
+              });
+              await loadBssState(currentCityId);
+              setBssMessage('Simulated 1 recharge cycle across charging/empty battery packs.');
+            } catch (err) {
+              setBssMessage(err.message);
+            } finally {
+              setBssBusy(false);
+            }
+          };
+
+          return (
           <div className="space-y-6">
             <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-sm space-y-5">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-3">
                 <div>
                   <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                     <RefreshCw className="w-5 h-5 text-blue-600" />
-                    Battery Swapping Station (BSS) Inventory & Availability
+                    Battery Swapping Station (BSS) — {cityData.name} Live Rack
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Tracks charged, partially charged, and discharged packs; calculates real-time swap probability
+                    Click any green charged slot to reserve a battery pack (15 min lock) or complete a 2-minute swap in PostgreSQL.
                   </p>
                 </div>
 
-                <div className="text-right">
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Swap Probability</span>
-                  <span className="text-lg font-mono font-bold text-emerald-600">92% (High Availability)</span>
+                <div className="flex items-center gap-3">
+                  <div className="text-right">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Swap Probability</span>
+                    <span className="text-lg font-mono font-bold text-emerald-600">{summary.swapProbability}% ({summary.availabilityLabel})</span>
+                  </div>
                 </div>
               </div>
+
+              {/* Fleet Reservation Toolbar */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <label className="text-xs font-bold text-slate-700">Vehicle Reg:</label>
+                  <input
+                    type="text"
+                    value={bssVehicleReg}
+                    onChange={(e) => setBssVehicleReg(e.target.value)}
+                    className="px-2.5 py-1 text-xs font-mono border border-slate-300 rounded-lg bg-white text-slate-800"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={bssBusy}
+                    onClick={handleRechargeTick}
+                    className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-bold"
+                  >
+                    ⚡ Advance Recharge Cycle
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => loadBssState(currentCityId)}
+                    className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold"
+                  >
+                    Refresh Rack
+                  </button>
+                </div>
+              </div>
+
+              {bssMessage && (
+                <div className="bg-blue-50 border border-blue-200 text-blue-900 text-xs font-medium rounded-xl px-3.5 py-2">
+                  {bssMessage}
+                </div>
+              )}
 
               {/* Status Summary Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="bg-emerald-50/80 border border-emerald-200/80 p-4 rounded-2xl text-center shadow-sm">
                   <span className="text-xs font-bold text-emerald-800 block">Fully Charged Packs</span>
-                  <span className="text-3xl font-mono font-bold text-emerald-700 mt-1 block">14 Packs</span>
+                  <span className="text-3xl font-mono font-bold text-emerald-700 mt-1 block">{summary.charged} Packs</span>
                   <span className="text-[11px] text-emerald-600 font-medium">Ready for immediate swap (&lt; 3 mins)</span>
                 </div>
 
                 <div className="bg-amber-50/80 border border-amber-200/80 p-4 rounded-2xl text-center shadow-sm">
                   <span className="text-xs font-bold text-amber-800 block">Currently Recharging</span>
-                  <span className="text-3xl font-mono font-bold text-amber-700 mt-1 block">4 Packs</span>
+                  <span className="text-3xl font-mono font-bold text-amber-700 mt-1 block">{summary.charging} Packs</span>
                   <span className="text-[11px] text-amber-600 font-medium">Recharging at 4.5kW standard rate</span>
                 </div>
 
                 <div className="bg-rose-50/80 border border-rose-200/80 p-4 rounded-2xl text-center shadow-sm">
                   <span className="text-xs font-bold text-rose-800 block">Discharged / Empty</span>
-                  <span className="text-3xl font-mono font-bold text-rose-700 mt-1 block">2 Packs</span>
+                  <span className="text-3xl font-mono font-bold text-rose-700 mt-1 block">{summary.empty} Packs</span>
                   <span className="text-[11px] text-rose-600 font-medium">Queued for charging cycle</span>
                 </div>
               </div>
 
-              {/* Visual Battery Rack Simulation */}
+              {/* Interactive 20-Slot Battery Rack */}
               <div className="bg-slate-50/80 p-4 rounded-2xl border border-slate-200/80 space-y-2">
-                <div className="flex items-center justify-between text-xs font-bold text-slate-700">
-                  <span>20-Slot Modular Battery Swapping Rack</span>
-                  <span className="text-slate-500 font-normal">Green = Ready • Yellow = Recharging • Red = Empty</span>
+                <div className="flex flex-wrap items-center justify-between text-xs font-bold text-slate-700 gap-2">
+                  <span>20-Slot Modular Battery Swapping Rack (Interactive)</span>
+                  <span className="text-slate-500 font-normal">Green = Click to Reserve • Blue = Reserved (Click to Swap) • Yellow = Recharging • Red = Empty</span>
                 </div>
 
                 <div className="grid grid-cols-5 sm:grid-cols-10 gap-2 pt-2">
-                  {Array.from({ length: 20 }).map((_, idx) => {
-                    const status = idx < 14 ? 'charged' : idx < 18 ? 'charging' : 'empty';
+                  {slots.map((slot) => {
+                    const isReserved = slot.reserved_until && new Date(slot.reserved_until) > new Date();
                     return (
-                      <div
-                        key={idx}
-                        className={`p-2 rounded-xl border text-center font-mono text-[10px] font-bold shadow-xs ${
-                          status === 'charged' ? 'bg-emerald-100/80 border-emerald-300 text-emerald-800' :
-                          status === 'charging' ? 'bg-amber-100/80 border-amber-300 text-amber-800 animate-pulse' :
-                          'bg-rose-100/80 border-rose-300 text-rose-800'
+                      <button
+                        type="button"
+                        key={slot.slot_number}
+                        disabled={bssBusy}
+                        onClick={() => handleSlotAction(slot)}
+                        className={`p-2 rounded-xl border text-center font-mono text-[10px] font-bold shadow-xs transition-all cursor-pointer hover:scale-[1.03] ${
+                          isReserved
+                            ? 'bg-blue-100 border-blue-400 text-blue-900 ring-2 ring-blue-300'
+                            : slot.status === 'charged'
+                              ? 'bg-emerald-100/80 border-emerald-300 text-emerald-800 hover:bg-emerald-200'
+                              : slot.status === 'charging'
+                                ? 'bg-amber-100/80 border-amber-300 text-amber-800 animate-pulse'
+                                : 'bg-rose-100/80 border-rose-300 text-rose-800'
                         }`}
                       >
                         <BatteryCharging className="w-4 h-4 mx-auto mb-1" />
-                        <span>#{idx + 1}</span>
-                      </div>
+                        <span className="block">#{slot.slot_number}</span>
+                        <span className="text-[9px] opacity-80">{isReserved ? 'RESV' : `${slot.pack_soc_pct}%`}</span>
+                      </button>
                     );
                   })}
                 </div>
               </div>
+
+              {reservations.length > 0 && (
+                <div className="bg-slate-50/80 p-4 rounded-2xl border border-slate-200/80 space-y-2">
+                  <h4 className="text-xs font-bold text-slate-700">Recent Database Swap Reservations</h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {reservations.slice(0, 6).map(r => (
+                      <div key={r.id} className="bg-white border border-slate-200 rounded-xl p-2.5 text-xs flex items-center justify-between">
+                        <div>
+                          <strong className="text-slate-900">Slot #{r.slot_number} • {r.vehicle_reg}</strong>
+                          <span className="block text-[10px] text-slate-500">{r.driver_name}</span>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          r.status === 'COMPLETED' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'
+                        }`}>
+                          {r.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Station Busyness & Peak Hours */}
               <div className="bg-slate-50/80 p-4 rounded-2xl border border-slate-200/80 space-y-2">
@@ -1698,7 +2071,7 @@ export default function SimpleProjectDashboard() {
                     <Clock className="w-4 h-4 text-blue-600" />
                     24-Hour Station Busy / Peak Times Curve
                   </span>
-                  <span className="text-blue-700 font-semibold">Peak Rush: 08:00–10:00 & 17:00–20:00</span>
+                  <span className="text-blue-700 font-semibold">Peak Rush: 08:00–10:00 &amp; 17:00–20:00</span>
                 </div>
 
                 <div className="flex items-end gap-1 h-28 pt-4">
@@ -1719,7 +2092,8 @@ export default function SimpleProjectDashboard() {
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* ============================================================== */}
         {/* TAB 5: MULTI-VEHICLE DYNAMIC POWER BALANCING DEMO              */}
@@ -2086,24 +2460,24 @@ export default function SimpleProjectDashboard() {
             {/* Connection Mode Tabs */}
             <div className="flex gap-1.5 p-1 bg-slate-100/80 rounded-xl">
               <button
-                onClick={() => setTempConfig({ ...tempConfig, connectionType: 'token' })}
+                onClick={() => setTempConfig({ ...tempConfig, connectionType: 'server', useServerBackend: true })}
                 className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${
-                  tempConfig.connectionType === 'token'
+                  tempConfig.connectionType === 'server' || tempConfig.useServerBackend !== false
                     ? 'bg-white text-blue-700 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Device Token (Direct)
+                Secure Server (Default)
               </button>
               <button
-                onClick={() => setTempConfig({ ...tempConfig, connectionType: 'deviceId' })}
+                onClick={() => setTempConfig({ ...tempConfig, connectionType: 'token', useServerBackend: false })}
                 className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${
-                  tempConfig.connectionType === 'deviceId'
+                  tempConfig.connectionType === 'token' && tempConfig.useServerBackend === false
                     ? 'bg-white text-blue-700 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Device ID & REST
+                Custom Token Override
               </button>
               <button
                 onClick={() => setTempConfig({ ...tempConfig, connectionType: 'dashboard' })}
@@ -2116,6 +2490,12 @@ export default function SimpleProjectDashboard() {
                 Public Dashboard
               </button>
             </div>
+
+            {(tempConfig.connectionType === 'server' || tempConfig.useServerBackend !== false) && (
+              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-900">
+                <strong>Server-Side ThingsBoard Bridge Active:</strong> Device tokens are stored safely in server environment variables (<code>/api/telemetry</code>) and never exposed in browser code.
+              </div>
+            )}
 
             {/* Inputs based on Connection Mode */}
             <div className="space-y-3.5">
@@ -2136,30 +2516,30 @@ export default function SimpleProjectDashboard() {
                 </span>
               </div>
 
-              {/* Mode A: Device Access Tokens (BAY 1 & BAY 2) */}
+              {/* Mode A: Custom Device Access Token Override */}
               {tempConfig.connectionType === 'token' && (
                 <div className="space-y-3">
                   <div>
                     <label className="text-xs font-bold text-slate-700 block mb-1">
-                      BAY 1 Access Token (Physical Breadboard ESP32)
+                      BAY 1 Access Token (Optional Custom Override)
                     </label>
                     <input
-                      type="text"
+                      type="password"
                       value={tempConfig.token || ''}
                       onChange={(e) => setTempConfig({ ...tempConfig, token: e.target.value })}
-                      placeholder="e.g. FyGsRJonylOniqGvDEDT"
+                      placeholder="Leave blank to use secure server token"
                       className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
                     />
                   </div>
                   <div>
                     <label className="text-xs font-bold text-slate-700 block mb-1">
-                      BAY 2 Access Token (VS Code Wokwi ESP32)
+                      BAY 2 Access Token (Optional Custom Override)
                     </label>
                     <input
-                      type="text"
-                      value={tempConfig.bay2Token || DEFAULT_TB_CONFIG.bay2Token}
+                      type="password"
+                      value={tempConfig.bay2Token || ''}
                       onChange={(e) => setTempConfig({ ...tempConfig, bay2Token: e.target.value })}
-                      placeholder="e.g. dTzahdGn2KjpGFQCoER2"
+                      placeholder="Leave blank to use secure server token"
                       className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono"
                     />
                     <span className="text-[10px] text-slate-400 mt-1 block">
@@ -2335,6 +2715,14 @@ export default function SimpleProjectDashboard() {
       )}
 
       </main>
+
+      <AIAssistantDrawer
+        isOpen={isAIOpen}
+        onClose={() => setIsAIOpen(false)}
+        selectedCandidate={selectedCandidate}
+        optimizationResult={optimizationResult}
+        cityData={cityData}
+      />
     </div>
   );
 }

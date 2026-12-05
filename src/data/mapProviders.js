@@ -3,6 +3,17 @@
  */
 
 export const MAP_PROVIDERS = {
+  osm: {
+    id: 'osm',
+    name: 'OpenStreetMap',
+    label: 'OpenStreetMap (Fallback)',
+    icon: 'Map',
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    options: {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
+      maxZoom: 19
+    }
+  },
   dark: {
     id: 'dark',
     name: 'Dark Canvas',

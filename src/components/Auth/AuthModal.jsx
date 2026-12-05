@@ -17,23 +17,21 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
 
   if (!isOpen) return null;
 
-  const handleQuickLogin = (selectedRole) => {
+  const handleQuickLogin = async (selectedRole) => {
     setError('');
     setIsLoading(true);
-    setTimeout(() => {
-      try {
-        quickLogin(selectedRole);
-        setIsLoading(false);
-        onClose();
-        if (onSuccess) onSuccess();
-      } catch (err) {
-        setError(err.message);
-        setIsLoading(false);
-      }
-    }, 250);
+    try {
+      await quickLogin(selectedRole);
+      onClose();
+      if (onSuccess) onSuccess();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const handleSignIn = (e) => {
+  const handleSignIn = async (e) => {
     e.preventDefault();
     setError('');
     if (!email || !password) {
@@ -41,38 +39,38 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
       return;
     }
     setIsLoading(true);
-    setTimeout(() => {
-      try {
-        login(email, password);
-        setIsLoading(false);
-        onClose();
-        if (onSuccess) onSuccess();
-      } catch (err) {
-        setError(err.message);
-        setIsLoading(false);
-      }
-    }, 300);
+    try {
+      await login(email, password);
+      onClose();
+      if (onSuccess) onSuccess();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const handleRegister = (e) => {
+  const handleRegister = async (e) => {
     e.preventDefault();
     setError('');
     if (!name || !email || !password) {
       setError('Please fill in all required fields.');
       return;
     }
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
     setIsLoading(true);
-    setTimeout(() => {
-      try {
-        register({ name, email, role, organization: organization || 'Urban Planning Agency' });
-        setIsLoading(false);
-        onClose();
-        if (onSuccess) onSuccess();
-      } catch (err) {
-        setError(err.message);
-        setIsLoading(false);
-      }
-    }, 300);
+    try {
+      await register({ name, email, password, organization: organization || 'Urban Planning Agency' });
+      onClose();
+      if (onSuccess) onSuccess();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -193,7 +191,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
                 type="email"
                 value={email}
                 onChange={e => setEmail(e.target.value)}
-                placeholder="admin@chargeopt.ai"
+                placeholder="admin@voltgrid.ai"
                 className="w-full bg-dark-850 border border-slate-700/80 rounded-xl pl-9 pr-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
               />
             </div>
@@ -282,16 +280,8 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
             </div>
           </div>
 
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-300 mb-1">Requested Account Role</label>
-            <select
-              value={role}
-              onChange={e => setRole(e.target.value)}
-              className="w-full bg-dark-850 border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-emerald-500 cursor-pointer"
-            >
-              <option value="user">City Planner / Operator (Standard User)</option>
-              <option value="admin">Infrastructure Administrator (Full Access)</option>
-            </select>
+          <div className="bg-dark-850 border border-slate-800 rounded-xl px-3 py-2 text-[11px] text-slate-400">
+            Account Role: <strong className="text-emerald-400">City Planner / Operator</strong> (Admin roles are assigned by workspace admins)
           </div>
 
           <button

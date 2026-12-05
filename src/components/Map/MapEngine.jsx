@@ -64,9 +64,24 @@ export default function MapEngine({
         touchZoom: interactive
       });
 
-      // Initialize base tile layer from map provider config
+      // Initialize base tile layer from map provider config with automatic OSM fallback
       const initialProvider = MAP_PROVIDERS[baseMap] || MAP_PROVIDERS.dark;
-      baseTileLayerRef.current = L.tileLayer(initialProvider.url, initialProvider.options).addTo(map);
+      const layer = L.tileLayer(initialProvider.url, initialProvider.options).addTo(map);
+      let tileErrorCount = 0;
+      layer.on('tileerror', () => {
+        tileErrorCount += 1;
+        if (tileErrorCount >= 3 && baseMap !== 'osm') {
+          if (onBaseMapChange) {
+            onBaseMapChange('osm');
+          } else {
+            const osm = MAP_PROVIDERS.osm;
+            if (baseTileLayerRef.current) map.removeLayer(baseTileLayerRef.current);
+            baseTileLayerRef.current = L.tileLayer(osm.url, osm.options).addTo(map);
+            baseTileLayerRef.current.bringToBack();
+          }
+        }
+      });
+      baseTileLayerRef.current = layer;
 
       if (interactive) {
         L.control.zoom({ position: 'bottomright' }).addTo(map);
@@ -129,7 +144,22 @@ export default function MapEngine({
       map.removeLayer(baseTileLayerRef.current);
     }
 
-    baseTileLayerRef.current = L.tileLayer(selectedProvider.url, selectedProvider.options).addTo(map);
+    const nextLayer = L.tileLayer(selectedProvider.url, selectedProvider.options).addTo(map);
+    let tileErrorCount = 0;
+    nextLayer.on('tileerror', () => {
+      tileErrorCount += 1;
+      if (tileErrorCount >= 3 && baseMap !== 'osm') {
+        if (onBaseMapChange) {
+          onBaseMapChange('osm');
+        } else {
+          const osm = MAP_PROVIDERS.osm;
+          if (baseTileLayerRef.current) map.removeLayer(baseTileLayerRef.current);
+          baseTileLayerRef.current = L.tileLayer(osm.url, osm.options).addTo(map);
+          baseTileLayerRef.current.bringToBack();
+        }
+      }
+    });
+    baseTileLayerRef.current = nextLayer;
     baseTileLayerRef.current.bringToBack();
   }, [baseMap]);
 
