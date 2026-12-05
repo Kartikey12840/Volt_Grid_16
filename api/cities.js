@@ -1,6 +1,6 @@
 import { getSupabaseAdmin } from './_lib/supabase.js';
 import { requireAdmin, writeActivityLog } from './_lib/auth.js';
-import { sendJson, sendError, readJsonBody, getQuery } from './_lib/http.js';
+import { sendJson, sendError, readJsonBody, getQuery, verifySameOrigin } from './_lib/http.js';
 
 function formatStation(row) {
   return {
@@ -34,6 +34,7 @@ function formatStation(row) {
 }
 
 export default async function handler(req, res) {
+  if (!verifySameOrigin(req, res)) return;
   const supabase = getSupabaseAdmin();
   const query = getQuery(req);
 
@@ -155,12 +156,20 @@ export default async function handler(req, res) {
       }
 
       // Add or update custom station
-      const { cityId, name, lat, lng, power_kw = 60, ports = 4, operator = 'VoltGrid Partner', address = '' } = body;
-      if (!cityId || !name || typeof lat !== 'number' || typeof lng !== 'number') {
-        return sendError(res, 400, 'cityId, name, numeric lat, and numeric lng are required.');
+      const cityId = String(body.cityId || '').trim().slice(0, 40);
+      const name = String(body.name || '').trim().slice(0, 120);
+      const lat = Number(body.lat);
+      const lng = Number(body.lng);
+      const power_kw = Math.min(1000, Math.max(3, Number(body.power_kw) || 60));
+      const ports = Math.min(50, Math.max(1, Math.round(Number(body.ports) || 4)));
+      const operator = String(body.operator || 'VoltGrid Partner').trim().slice(0, 80);
+      const address = String(body.address || '').trim().slice(0, 180);
+
+      if (!cityId || !name || !Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+        return sendError(res, 400, 'Valid cityId, name, lat (-90..90), and lng (-180..180) are required.');
       }
 
-      const id = body.id || `${cityId}-custom-${Date.now()}`;
+      const id = String(body.id || `${cityId}-custom-${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
       const { data: saved, error } = await supabase
         .from('stations')
         .upsert({

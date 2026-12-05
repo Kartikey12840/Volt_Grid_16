@@ -9,7 +9,7 @@ import {
   writeActivityLog
 } from './_lib/auth.js';
 import { checkRateLimit } from './_lib/rateLimit.js';
-import { sendJson, sendError, readJsonBody, getQuery } from './_lib/http.js';
+import { sendJson, sendError, readJsonBody, getQuery, verifySameOrigin } from './_lib/http.js';
 
 function sanitizeUser(profile) {
   if (!profile) return null;
@@ -23,6 +23,7 @@ function sanitizeUser(profile) {
 }
 
 export default async function handler(req, res) {
+  if (!verifySameOrigin(req, res)) return;
   const supabase = getSupabaseAdmin();
 
   if (req.method === 'GET') {
@@ -169,6 +170,6 @@ export default async function handler(req, res) {
       { 'Set-Cookie': buildSessionCookie(token) }
     );
   } catch (err) {
-    return sendError(res, 500, err.message || 'Authentication error');
+    return sendError(res, err.statusCode || 500, err.message || 'Authentication error');
   }
 }

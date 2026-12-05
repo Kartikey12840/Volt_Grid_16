@@ -1,6 +1,7 @@
 /**
  * Export and Reporting Utilities (CSV & Printable Planning Reports)
  */
+import { escapeHtml, csvSafeCell } from './sanitize.js';
 
 export function downloadScenarioCSV(optimizationResult, cityData) {
   if (!optimizationResult) return;
@@ -25,26 +26,26 @@ export function downloadScenarioCSV(optimizationResult, cityData) {
 
   const rows = optimizationResult.selectedCandidates.map((c, idx) => [
     idx + 1,
-    `"${c.name}"`,
-    `"${cityData.name}"`,
-    c.lat,
-    c.lng,
-    c.composite_score,
-    c.demand_score,
-    c.coverage_gap_score,
-    c.accessibility_score,
-    c.grid_fit_score,
-    c.utilization_score,
-    c.marginalLift || c.estimated_coverage_lift,
-    c.estimated_utilization,
-    `"${c.suggested_config || ''}"`,
-    c.priority
+    csvSafeCell(c.name),
+    csvSafeCell(cityData.name),
+    Number(c.lat) || 0,
+    Number(c.lng) || 0,
+    Number(c.composite_score) || 0,
+    Number(c.demand_score) || 0,
+    Number(c.coverage_gap_score) || 0,
+    Number(c.accessibility_score) || 0,
+    Number(c.grid_fit_score) || 0,
+    Number(c.utilization_score) || 0,
+    Number(c.marginalLift || c.estimated_coverage_lift) || 0,
+    Number(c.estimated_utilization) || 0,
+    csvSafeCell(c.suggested_config || ''),
+    csvSafeCell(c.priority || '')
   ]);
 
   const lines = [
     `# VoltGrid AI — Geo-Sited EV Infrastructure & Edge-AI Smart Grid Report`,
-    `# City: ${cityData.name}`,
-    `# Objective: ${optimizationResult.objectiveName}`,
+    `# City: ${String(cityData.name || '').replace(/[\r\n]/g, ' ')}`,
+    `# Objective: ${String(optimizationResult.objectiveName || '').replace(/[\r\n]/g, ' ')}`,
     `# Baseline Coverage: ${optimizationResult.metrics.before.coverage}% -> Projected: ${optimizationResult.metrics.after.coverage}% (+${optimizationResult.metrics.impact.coverageLift}%)`,
     `# Modeled Estimates — OpenStreetMap & Geospatial Signals`,
     headers.join(','),
@@ -57,10 +58,13 @@ export function downloadScenarioCSV(optimizationResult, cityData) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.setAttribute('href', url);
-  link.setAttribute('download', `VoltGridAI_Plan_${cityData.name}_${optimizationResult.objective}_${Date.now()}.csv`);
+  const safeCity = String(cityData.name || 'city').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const safeObj = String(optimizationResult.objective || 'plan').replace(/[^a-zA-Z0-9_-]/g, '_');
+  link.setAttribute('download', `VoltGridAI_Plan_${safeCity}_${safeObj}_${Date.now()}.csv`);
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
 export function printScenarioReport(optimizationResult, cityData) {
@@ -68,12 +72,16 @@ export function printScenarioReport(optimizationResult, cityData) {
 
   const win = window.open('', '_blank');
   if (!win) return;
+  win.opener = null;
+
+  const safeCity = escapeHtml(cityData.name);
+  const safeObjName = escapeHtml(optimizationResult.objectiveName);
 
   const html = `
     <!DOCTYPE html>
     <html>
       <head>
-        <title>VoltGrid AI — Deployment Plan (${cityData.name})</title>
+        <title>VoltGrid AI — Deployment Plan (${safeCity})</title>
         <style>
           body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #1e293b; padding: 40px; max-width: 900px; margin: 0 auto; line-height: 1.5; }
           .header { border-bottom: 3px solid #2563eb; padding-bottom: 20px; margin-bottom: 24px; display: flex; justify-content: space-between; align-items: center; }
@@ -97,7 +105,7 @@ export function printScenarioReport(optimizationResult, cityData) {
         <div class="header">
           <div>
             <div class="title">⚡ VoltGrid AI — Deployment Plan</div>
-            <div class="subtitle">Generated for City of <strong>${cityData.name}</strong> • Objective: <strong>${optimizationResult.objectiveName}</strong></div>
+            <div class="subtitle">Generated for City of <strong>${safeCity}</strong> • Objective: <strong>${safeObjName}</strong></div>
           </div>
           <div>
             <span class="badge">OFFICIAL RECOMMENDATION</span>
@@ -106,23 +114,23 @@ export function printScenarioReport(optimizationResult, cityData) {
 
         <div class="metrics-grid">
           <div class="metric-card">
-            <div class="metric-val">${optimizationResult.metrics.after.coverage}%</div>
-            <div class="metric-lift">+${optimizationResult.metrics.impact.coverageLift}% Lift</div>
+            <div class="metric-val">${escapeHtml(optimizationResult.metrics.after.coverage)}%</div>
+            <div class="metric-lift">+${escapeHtml(optimizationResult.metrics.impact.coverageLift)}% Lift</div>
             <div class="metric-label">Projected Coverage</div>
           </div>
           <div class="metric-card">
-            <div class="metric-val">${optimizationResult.metrics.after.demandServed}%</div>
-            <div class="metric-lift">+${optimizationResult.metrics.impact.additionalDemandServedPct}% Gain</div>
+            <div class="metric-val">${escapeHtml(optimizationResult.metrics.after.demandServed)}%</div>
+            <div class="metric-lift">+${escapeHtml(optimizationResult.metrics.impact.additionalDemandServedPct)}% Gain</div>
             <div class="metric-label">Demand Served</div>
           </div>
           <div class="metric-card">
-            <div class="metric-val">${optimizationResult.metrics.after.utilization}%</div>
+            <div class="metric-val">${escapeHtml(optimizationResult.metrics.after.utilization)}%</div>
             <div class="metric-lift">High Efficiency</div>
             <div class="metric-label">Modeled Utilization</div>
           </div>
           <div class="metric-card">
-            <div class="metric-val">${optimizationResult.selectedCandidates.length} Sites</div>
-            <div class="metric-lift">+${optimizationResult.metrics.impact.totalNewFastPlugs} Plugs</div>
+            <div class="metric-val">${escapeHtml(optimizationResult.selectedCandidates.length)} Sites</div>
+            <div class="metric-lift">+${escapeHtml(optimizationResult.metrics.impact.totalNewFastPlugs)} Plugs</div>
             <div class="metric-label">Deployment Scope</div>
           </div>
         </div>
@@ -145,14 +153,14 @@ export function printScenarioReport(optimizationResult, cityData) {
               <tr>
                 <td><strong>#${i + 1}</strong></td>
                 <td>
-                  <strong>${c.name}</strong><br/>
-                  <small style="color: #64748b;">${c.lat.toFixed(4)}, ${c.lng.toFixed(4)}</small>
+                  <strong>${escapeHtml(c.name)}</strong><br/>
+                  <small style="color: #64748b;">${Number(c.lat).toFixed(4)}, ${Number(c.lng).toFixed(4)}</small>
                 </td>
-                <td><span class="score-pill">${c.composite_score}/100</span></td>
-                <td>${c.demand_score}</td>
-                <td>${c.coverage_gap_score}</td>
-                <td>${c.grid_fit_score}</td>
-                <td>${c.suggested_config || '4x 120kW DC Fast'}</td>
+                <td><span class="score-pill">${escapeHtml(c.composite_score)}/100</span></td>
+                <td>${escapeHtml(c.demand_score)}</td>
+                <td>${escapeHtml(c.coverage_gap_score)}</td>
+                <td>${escapeHtml(c.grid_fit_score)}</td>
+                <td>${escapeHtml(c.suggested_config || '4x 120kW DC Fast')}</td>
               </tr>
             `).join('')}
           </tbody>
@@ -161,14 +169,18 @@ export function printScenarioReport(optimizationResult, cityData) {
         <div class="disclaimer">
           <strong>Methodology & Data Disclaimer:</strong> All scores, utilization figures, and coverage gains are calculated via deterministic Demand-Weighted Coverage Optimization (MCLP model). Demographics and points of interest are sourced from OpenStreetMap and regional mobility patterns. These are decision-support modeled estimates and should be complemented by local site utility surveys.
         </div>
-
-        <script>
-          window.onload = function() { window.print(); }
-        </script>
       </body>
     </html>
   `;
 
   win.document.write(html);
   win.document.close();
+  setTimeout(() => {
+    try {
+      win.focus();
+      win.print();
+    } catch {
+      // ignore if user closed preview tab
+    }
+  }, 250);
 }

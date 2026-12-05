@@ -1,8 +1,9 @@
 import { getSupabaseAdmin } from './_lib/supabase.js';
 import { requireAdmin, writeActivityLog } from './_lib/auth.js';
-import { sendJson, sendError, readJsonBody, getQuery } from './_lib/http.js';
+import { sendJson, sendError, readJsonBody, getQuery, verifySameOrigin, isValidUuid } from './_lib/http.js';
 
 export default async function handler(req, res) {
+  if (!verifySameOrigin(req, res)) return;
   const admin = await requireAdmin(req, res);
   if (!admin) return;
 
@@ -55,8 +56,11 @@ export default async function handler(req, res) {
     if (req.method === 'PATCH') {
       const body = await readJsonBody(req);
       const { userId, role } = body;
-      if (!userId || !['admin', 'user'].includes(role)) {
-        return sendError(res, 400, 'Valid userId and role (admin | user) are required.');
+      if (!isValidUuid(userId) || !['admin', 'user'].includes(role)) {
+        return sendError(res, 400, 'Valid userId (UUID) and role (admin | user) are required.');
+      }
+      if (userId === admin.id && role !== 'admin') {
+        return sendError(res, 400, 'Cannot demote your own active admin account.');
       }
 
       const { data: updated, error } = await supabase
@@ -73,7 +77,7 @@ export default async function handler(req, res) {
 
     if (req.method === 'DELETE') {
       const userId = query.userId || (await readJsonBody(req)).userId;
-      if (!userId) return sendError(res, 400, 'userId is required.');
+      if (!isValidUuid(userId)) return sendError(res, 400, 'Valid userId (UUID) is required.');
       if (userId === admin.id) return sendError(res, 400, 'Cannot delete your own active admin account.');
 
       const { error } = await supabase.from('profiles').delete().eq('id', userId);

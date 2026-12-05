@@ -46,6 +46,7 @@ import { OBJECTIVES } from '../../data/types.js';
 import { MAP_PROVIDERS } from '../../data/mapProviders.js';
 import { DEFAULT_HOURLY_BUSYNESS } from '../../data/hardwareData.js';
 import { downloadScenarioCSV, printScenarioReport } from '../../utils/export.js';
+import { escapeHtml } from '../../utils/sanitize.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { apiFetch } from '../../services/apiClient.js';
 import AIAssistantDrawer from '../AI/AIAssistantDrawer.jsx';
@@ -455,9 +456,9 @@ export default function SimpleProjectDashboard({
         poly.bindPopup(`
           <div style="font-family: sans-serif; font-size: 12px; color: #1e293b; min-width: 190px;">
             <strong style="color: ${uncovered ? '#c2410c' : '#047857'};">${uncovered ? '⚠️ Underserved Demand Zone' : '✓ Covered Zone'}</strong><br/>
-            <strong>${zone.name}</strong><br/>
-            <span>Demand Index: <strong>${zone.demand_index}/100</strong> • EV Density: ${zone.ev_density_index}/100</span><br/>
-            <span style="color: #64748b;">Pop Density: ${zone.population_density?.toLocaleString()}/km²</span>
+            <strong>${escapeHtml(zone.name)}</strong><br/>
+            <span>Demand Index: <strong>${escapeHtml(zone.demand_index)}/100</strong> • EV Density: ${escapeHtml(zone.ev_density_index)}/100</span><br/>
+            <span style="color: #64748b;">Pop Density: ${escapeHtml(zone.population_density?.toLocaleString())}/km²</span>
           </div>
         `);
         poly.addTo(markersLayerRef.current);
@@ -480,9 +481,9 @@ export default function SimpleProjectDashboard({
       marker.bindPopup(`
         <div style="font-family: sans-serif; font-size: 12px; color: #1e293b; min-width: 190px;">
           <strong style="font-size: 13px; color: #047857;">Operational Station</strong><br/>
-          <strong>${stn.name}</strong><br/>
-          <span>Power: ${stn.power_kw} kW • ${ports} Charging Ports</span><br/>
-          <span style="color: #64748b;">${stn.operator}</span>
+          <strong>${escapeHtml(stn.name)}</strong><br/>
+          <span>Power: ${escapeHtml(stn.power_kw)} kW • ${escapeHtml(ports)} Charging Ports</span><br/>
+          <span style="color: #64748b;">${escapeHtml(stn.operator)}</span>
         </div>
       `);
       marker.on('click', () => {
@@ -514,10 +515,10 @@ export default function SimpleProjectDashboard({
           <strong style="font-size: 13px; color: ${isChosen ? '#2563eb' : '#475569'};">
             ${isChosen ? `Rank #${chosenRank} Selected Location` : 'Unselected Candidate Site'}
           </strong><br/>
-          <strong>${cand.name}</strong><br/>
-          <span>Suitability Score: <strong>${scored.composite_score}/100</strong></span><br/>
-          <span>Demand: ${cand.demand_score} • Gap: ${cand.coverage_gap_score} • Grid: ${cand.grid_fit_score}</span><br/>
-          <span style="color: #2563eb; font-weight: 600;">${cand.suggested_config || '4x 120kW Fast Hub'}</span>
+          <strong>${escapeHtml(cand.name)}</strong><br/>
+          <span>Suitability Score: <strong>${escapeHtml(scored.composite_score)}/100</strong></span><br/>
+          <span>Demand: ${escapeHtml(cand.demand_score)} • Gap: ${escapeHtml(cand.coverage_gap_score)} • Grid: ${escapeHtml(cand.grid_fit_score)}</span><br/>
+          <span style="color: #2563eb; font-weight: 600;">${escapeHtml(cand.suggested_config || '4x 120kW Fast Hub')}</span>
         </div>
       `);
 

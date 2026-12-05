@@ -1,7 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { getSupabaseAdmin } from './_lib/supabase.js';
 import { checkRateLimit } from './_lib/rateLimit.js';
-import { sendJson, sendError, readJsonBody } from './_lib/http.js';
+import { sendJson, sendError, readJsonBody, verifySameOrigin } from './_lib/http.js';
 
 function buildFallbackReply({ prompt, candidate, optimizationResult, cityData, alerts = [], latestBay1 = null }) {
   const p = String(prompt || '').toLowerCase();
@@ -40,6 +40,7 @@ function buildFallbackReply({ prompt, candidate, optimizationResult, cityData, a
 }
 
 export default async function handler(req, res) {
+  if (!verifySameOrigin(req, res)) return;
   if (req.method !== 'POST') {
     return sendError(res, 405, 'Method not allowed');
   }
@@ -139,6 +140,6 @@ Keep answers concise, structured with bullet points, and actionable for EV plann
       });
     }
   } catch (err) {
-    return sendError(res, 500, err.message || 'AI Assistant API error');
+    return sendError(res, err.statusCode || 500, err.message || 'AI Assistant API error');
   }
 }

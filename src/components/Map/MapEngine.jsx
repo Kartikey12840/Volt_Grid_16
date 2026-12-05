@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { MAP_PROVIDERS, getGoogleMapsUrl } from '../../data/mapProviders.js';
+import { escapeHtml } from '../../utils/sanitize.js';
 
 // Fix Leaflet default icon issues in bundlers
 delete L.Icon.Default.prototype._getIconUrl;
@@ -305,22 +306,22 @@ export default function MapEngine({
           <div class="p-3 font-sans text-xs min-w-[240px]">
             <div class="flex items-center justify-between gap-2 mb-1.5">
               <span class="text-[10px] uppercase font-bold text-cyan-400 bg-cyan-950/90 px-2 py-0.5 rounded border border-cyan-800">
-                ${stn.operator}
+                ${escapeHtml(stn.operator)}
               </span>
               <span class="text-[10px] text-emerald-400 font-semibold flex items-center gap-1">
-                ● ${stn.status}
+                ● ${escapeHtml(stn.status)}
               </span>
             </div>
-            <h4 class="font-bold text-sm text-slate-100 my-1">${stn.name}</h4>
-            <p class="text-slate-400 text-[11px] mb-2">${stn.address}</p>
+            <h4 class="font-bold text-sm text-slate-100 my-1">${escapeHtml(stn.name)}</h4>
+            <p class="text-slate-400 text-[11px] mb-2">${escapeHtml(stn.address)}</p>
             <div class="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-700/60 text-[11px]">
-              <div><span class="text-slate-500">Power:</span> <strong class="text-cyan-300">${stn.power_kw} kW</strong></div>
-              <div><span class="text-slate-500">Ports:</span> <strong class="text-slate-200">${stn.ports} Plugs</strong></div>
+              <div><span class="text-slate-500">Power:</span> <strong class="text-cyan-300">${escapeHtml(stn.power_kw)} kW</strong></div>
+              <div><span class="text-slate-500">Ports:</span> <strong class="text-slate-200">${escapeHtml(stn.ports)} Plugs</strong></div>
             </div>
             <div class="text-[10px] text-slate-400 mt-2 bg-dark-950/60 p-1.5 rounded border border-slate-800">
-              ${stn.charger_type}
+              ${escapeHtml(stn.charger_type)}
             </div>
-            <a href="${gmapsLink}" target="_blank" rel="noreferrer" class="mt-2.5 flex items-center justify-center gap-1.5 w-full py-1.5 px-2 bg-slate-800 hover:bg-slate-700 text-cyan-300 rounded-lg font-medium text-[11px] transition-colors border border-cyan-800/60">
+            <a href="${escapeHtml(gmapsLink)}" target="_blank" rel="noreferrer" class="mt-2.5 flex items-center justify-center gap-1.5 w-full py-1.5 px-2 bg-slate-800 hover:bg-slate-700 text-cyan-300 rounded-lg font-medium text-[11px] transition-colors border border-cyan-800/60">
               <span>🗺️ Open in Google Maps ↗</span>
             </a>
           </div>
@@ -349,9 +350,9 @@ export default function MapEngine({
         const marker = L.marker([sub.lat, sub.lng], { icon });
         marker.bindTooltip(`
           <div class="font-sans text-xs">
-            <strong class="text-purple-300">Substation: ${sub.name}</strong><br/>
-            <span>Voltage: ${sub.voltage_kv} kV</span> | <span>Capacity: ${sub.capacity_mva}</span><br/>
-            <span class="text-emerald-400">Headroom: +${sub.headroom_mw} MW Available</span>
+            <strong class="text-purple-300">Substation: ${escapeHtml(sub.name)}</strong><br/>
+            <span>Voltage: ${escapeHtml(sub.voltage_kv)} kV</span> | <span>Capacity: ${escapeHtml(sub.capacity_mva)}</span><br/>
+            <span class="text-emerald-400">Headroom: +${escapeHtml(sub.headroom_mw)} MW Available</span>
           </div>
         `);
         marker.addTo(grid);
@@ -407,12 +408,12 @@ export default function MapEngine({
           <div class="p-1 font-sans text-xs">
             <div class="flex items-center gap-2 mb-1">
               <span class="font-mono font-bold text-slate-200 bg-slate-800 px-1.5 py-0.2 rounded border border-slate-700">
-                Score ${cand.composite_score}/100
+                Score ${escapeHtml(cand.composite_score)}/100
               </span>
               ${isRecommended ? '<span class="text-xs text-blue-400 font-bold">SELECTED</span>' : ''}
             </div>
-            <strong class="text-slate-100">${cand.name}</strong><br/>
-            <span class="text-slate-400">Demand: ${cand.demand_score} • Gap: ${cand.coverage_gap_score} • Lift: +${cand.estimated_coverage_lift}%</span>
+            <strong class="text-slate-100">${escapeHtml(cand.name)}</strong><br/>
+            <span class="text-slate-400">Demand: ${escapeHtml(cand.demand_score)} • Gap: ${escapeHtml(cand.coverage_gap_score)} • Lift: +${escapeHtml(cand.estimated_coverage_lift)}%</span>
           </div>
         `, { sticky: true });
 

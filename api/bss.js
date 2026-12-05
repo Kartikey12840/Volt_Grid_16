@@ -1,7 +1,7 @@
 import { getSupabaseAdmin } from './_lib/supabase.js';
 import { requireAuth, requireAdmin, writeActivityLog } from './_lib/auth.js';
 import { checkRateLimit } from './_lib/rateLimit.js';
-import { sendJson, sendError, readJsonBody, getQuery } from './_lib/http.js';
+import { sendJson, sendError, readJsonBody, getQuery, verifySameOrigin } from './_lib/http.js';
 
 function computeBssSummary(slots = []) {
   const total = slots.length || 20;
@@ -15,6 +15,7 @@ function computeBssSummary(slots = []) {
 }
 
 export default async function handler(req, res) {
+  if (!verifySameOrigin(req, res)) return;
   const supabase = getSupabaseAdmin();
   const query = getQuery(req);
 
@@ -195,6 +196,6 @@ export default async function handler(req, res) {
 
     return sendError(res, 405, 'Method not allowed');
   } catch (err) {
-    return sendError(res, 500, err.message || 'BSS API failed');
+    return sendError(res, err.statusCode || 500, err.message || 'BSS API failed');
   }
 }

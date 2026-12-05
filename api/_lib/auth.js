@@ -6,8 +6,10 @@ const COOKIE_NAME = 'vg_session';
 const TOKEN_TTL_SEC = 60 * 60 * 24 * 7; // 7 days
 
 function getJwtSecret() {
-  const secret = (process.env.JWT_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || '').replace(/^\uFEFF/, '').trim();
-  if (!secret) throw new Error('Missing JWT_SECRET environment variable');
+  const secret = (process.env.JWT_SECRET || '').replace(/^\uFEFF/, '').trim();
+  if (!secret || secret.length < 16) {
+    throw new Error('Missing or weak JWT_SECRET environment variable');
+  }
   return secret;
 }
 
@@ -62,8 +64,11 @@ export function verifySessionToken(token) {
     return null;
   }
   try {
+    const decodedHeader = JSON.parse(base64UrlDecode(header));
+    if (decodedHeader?.alg !== 'HS256' || decodedHeader?.typ !== 'JWT') return null;
     const parsed = JSON.parse(base64UrlDecode(body));
     if (!parsed.exp || parsed.exp < Math.floor(Date.now() / 1000)) return null;
+    if (typeof parsed.sub !== 'string' || !parsed.sub) return null;
     return parsed;
   } catch {
     return null;

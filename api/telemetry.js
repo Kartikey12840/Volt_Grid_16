@@ -9,7 +9,7 @@ import {
   formatTelemetryPayload,
   recordTelemetryAndAlerts
 } from './_lib/thingsboard.js';
-import { sendJson, sendError, readJsonBody, getQuery } from './_lib/http.js';
+import { sendJson, sendError, readJsonBody, getQuery, verifySameOrigin } from './_lib/http.js';
 
 function stripInternalTelemetry(formatted, isAdmin) {
   if (!formatted || isAdmin) return formatted;
@@ -121,7 +121,8 @@ export default async function handler(req, res) {
         return sendJson(res, 200, { ok: true, bayId, recordedAt: new Date().toISOString() });
       }
 
-      // Physical hardware controls & alert acknowledgements require Admin role
+      // Physical hardware controls & alert acknowledgements require Admin role and same-origin
+      if (!verifySameOrigin(req, res)) return;
       const admin = await requireAdmin(req, res);
       if (!admin) return;
 
@@ -208,6 +209,6 @@ export default async function handler(req, res) {
 
     return sendError(res, 405, 'Method not allowed');
   } catch (err) {
-    return sendError(res, 500, err.message || 'Telemetry API error');
+    return sendError(res, err.statusCode || 500, err.message || 'Telemetry API error');
   }
 }
