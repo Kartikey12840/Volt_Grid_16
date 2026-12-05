@@ -739,21 +739,23 @@ export default function SimpleProjectDashboard({
                 </div>
 
                 {/* Station Count Budget Selector */}
-                <div className="flex items-center gap-1 bg-white p-1.5 rounded-xl border border-blue-200/80 shadow-sm flex-shrink-0 self-start lg:self-center">
-                  <span className="text-[11px] font-bold text-slate-600 px-2">Budget (Stations):</span>
-                  {Array.from({ length: cityData.candidateSites.length }, (_, i) => i + 1).map(count => (
-                    <button
-                      key={count}
-                      onClick={() => setStationCount(count)}
-                      className={`w-7 h-7 rounded-lg font-bold text-xs transition-colors ${
-                        effectiveStationCount === count
-                          ? 'bg-blue-600 text-white shadow-sm'
-                          : 'text-slate-600 hover:bg-slate-100 hover:text-blue-700'
-                      }`}
-                    >
-                      {count}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap items-center gap-1 bg-white p-1.5 rounded-xl border border-blue-200/80 shadow-sm max-w-full w-full sm:w-auto self-start lg:self-center">
+                  <span className="text-[11px] font-bold text-slate-600 px-1.5 w-full sm:w-auto">Budget (Stations):</span>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {Array.from({ length: cityData.candidateSites.length }, (_, i) => i + 1).map(count => (
+                      <button
+                        key={count}
+                        onClick={() => setStationCount(count)}
+                        className={`w-7 h-7 rounded-lg font-bold text-xs transition-colors ${
+                          effectiveStationCount === count
+                            ? 'bg-blue-600 text-white shadow-sm'
+                            : 'text-slate-600 hover:bg-slate-100 hover:text-blue-700'
+                        }`}
+                      >
+                        {count}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
