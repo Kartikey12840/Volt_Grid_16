@@ -923,7 +923,7 @@ export default function SimpleProjectDashboard({
             {/* Map (8 cols) + Engineering Site Inspector (4 cols) */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
               <div className="lg:col-span-8 bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-sm relative h-[520px]">
-                <div ref={mapContainerRef} className="w-full h-full" />
+                <div ref={mapContainerRef} className="w-full h-full voltgrid-light-map" />
                 {/* Floating Map Legend */}
                 <div className="absolute bottom-3 left-3 z-[400] bg-white/95 backdrop-blur-sm border border-slate-200/90 rounded-xl px-3 py-2 shadow-md flex flex-wrap items-center gap-3 text-[11px] text-slate-700">
                   <span className="flex items-center gap-1.5">
