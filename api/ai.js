@@ -133,22 +133,35 @@ Keep answers concise, structured with bullet points, and actionable for EV plann
     };
 
     try {
-      const client = new GoogleGenAI({ apiKey });
-      const interaction = await client.interactions.create({
-        model: 'gemini-3.8-flash',
-        system_instruction: systemInstruction,
-        input: `CONTEXT JSON:\n${JSON.stringify(contextPayload)}\n\nUSER QUESTION: ${prompt}`,
-        generation_config: {
-          temperature: 0.2,
-          max_output_tokens: 600
-        },
-        store: false
-      });
+      const client = new GoogleGenAI({ apiKey, httpOptions: { timeout: 10000 } });
+      const models = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+      for (const modelName of models) {
+        try {
+          const interaction = await Promise.race([
+            client.interactions.create({
+              model: modelName,
+              system_instruction: systemInstruction,
+              input: `CONTEXT JSON:\n${JSON.stringify(contextPayload)}\n\nUSER QUESTION: ${prompt}`,
+              generation_config: {
+                temperature: 0.2,
+                max_output_tokens: 600
+              },
+              store: false
+            }),
+            new Promise((_, reject) =>
+              setTimeout(() => reject(new Error(`${modelName} timed out after 4500ms`)), 4500)
+            )
+          ]);
 
-      const reply = interaction?.output_text;
-      if (!reply) throw new Error('Empty response from Gemini');
-
-      return sendJson(res, 200, { reply, source: 'gemini-3.8-flash' });
+          const reply = interaction?.output_text;
+          if (reply) {
+            return sendJson(res, 200, { reply, source: modelName });
+          }
+        } catch (modelErr) {
+          console.warn(`Gemini ${modelName} attempt failed:`, modelErr.message);
+        }
+      }
+      throw new Error('All Gemini models unavailable');
     } catch (aiErr) {
       console.warn('Gemini backend call failed, using fallback:', aiErr.message);
       return sendJson(res, 200, {
