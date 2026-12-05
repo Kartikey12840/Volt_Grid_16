@@ -214,8 +214,13 @@ export default function SimpleProjectDashboard({
   const [isSyncingDualBay, setIsSyncingDualBay] = useState(false);
   const [dualBaySyncNote, setDualBaySyncNote] = useState('');
   const [telemetryHistory, setTelemetryHistory] = useState([]);
+  const [historyBay, setHistoryBay] = useState('BAY_1');
   const [hardwareAlerts, setHardwareAlerts] = useState([]);
   const [controlFeedback, setControlFeedback] = useState('');
+  const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
+  const [savePlanName, setSavePlanName] = useState('');
+  const [savePlanStatus, setSavePlanStatus] = useState(null);
+  const [isSavingPlan, setIsSavingPlan] = useState(false);
   const [bssData, setBssData] = useState(null);
   const [bssBusy, setBssBusy] = useState(false);
   const [bssMessage, setBssMessage] = useState('');
@@ -237,9 +242,9 @@ export default function SimpleProjectDashboard({
     }
   }, [activeTab, currentCityId]);
 
-  const loadTelemetryHistory = async () => {
+  const loadTelemetryHistory = async (targetBay = historyBay) => {
     try {
-      const res = await fetchTelemetryHistory('BAY_1', 24);
+      const res = await fetchTelemetryHistory(targetBay, 24);
       if (Array.isArray(res?.history)) setTelemetryHistory(res.history);
       if (Array.isArray(res?.alerts)) setHardwareAlerts(res.alerts);
     } catch {
@@ -249,9 +254,9 @@ export default function SimpleProjectDashboard({
 
   useEffect(() => {
     if (activeTab === 'hardware' || activeTab === 'balancer') {
-      loadTelemetryHistory();
+      loadTelemetryHistory(historyBay);
     }
-  }, [activeTab]);
+  }, [activeTab, historyBay]);
 
   const handleHardwareCommand = async (command, bay = 'BAY_1') => {
     setControlFeedback(`Sending ${command} to ${bay}...`);
@@ -329,11 +334,11 @@ export default function SimpleProjectDashboard({
 
         setTbStatus('CONNECTED');
         setTbError(null);
-        setTbLastUpdated(data.timestamp);
+        setTbLastUpdated(new Date(bundle.serverTimestamp || Date.now()).toLocaleTimeString());
         setTbRawPayload(data.rawPayload);
         setTbLiveMetrics(data);
 
-        if (data.temperature >= 45 && data.loadDecision === 'DEFER') {
+        if (data.temperature >= 60 || data.loadDecision === 'DEFER') {
           setSystemStatus('TRIPPED');
         } else {
           setSystemStatus(data.status || 'ONLINE');
@@ -344,7 +349,7 @@ export default function SimpleProjectDashboard({
         setTbBay2Metrics(b2HasTelemetry ? bundle.bay2 : null);
 
         // Refresh persisted DB history periodically
-        loadTelemetryHistory();
+        loadTelemetryHistory(historyBay);
       } catch (err) {
         if (!isMounted) return;
         setTbError(err.message || 'ThingsBoard connection error');
@@ -368,6 +373,8 @@ export default function SimpleProjectDashboard({
   const mapInstanceRef = useRef(null);
   const baseTileLayerRef = useRef(null);
   const markersLayerRef = useRef(null);
+  const markerByKeyRef = useRef({});
+  const lastPopupKeyRef = useRef(null);
   const [mapReady, setMapReady] = useState(0);
 
   // Initialize Map
@@ -440,6 +447,7 @@ export default function SimpleProjectDashboard({
   useEffect(() => {
     if (!mapInstanceRef.current || !markersLayerRef.current) return;
     markersLayerRef.current.clearLayers();
+    markerByKeyRef.current = {};
 
     // 0. Demand Zones Polygons (Underserved Deserts vs Covered Areas)
     if (showDemandZones && Array.isArray(cityData.demandZones)) {
@@ -477,7 +485,7 @@ export default function SimpleProjectDashboard({
         </div>
       `;
       const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [28, 28], iconAnchor: [14, 14] });
-      const marker = L.marker([stn.lat, stn.lng], { icon });
+      const marker = L.marker([stn.lat, stn.lng], { icon, zIndexOffset: 100 });
       marker.bindPopup(`
         <div style="font-family: sans-serif; font-size: 12px; color: #1e293b; min-width: 190px;">
           <strong style="font-size: 13px; color: #047857;">Operational Station</strong><br/>
@@ -487,10 +495,12 @@ export default function SimpleProjectDashboard({
         </div>
       `);
       marker.on('click', () => {
+        lastPopupKeyRef.current = `stn:${stn.id}`;
         setSelectedStationId(stn.id);
         setSelectedCandidateId(null);
       });
       marker.addTo(markersLayerRef.current);
+      markerByKeyRef.current[`stn:${stn.id}`] = marker;
     });
 
     // 2. Candidate Sites (Blue for Selected, Gray for Unselected)
@@ -508,7 +518,7 @@ export default function SimpleProjectDashboard({
         </div>
       `;
       const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [28, 28], iconAnchor: [14, 14] });
-      const marker = L.marker([cand.lat, cand.lng], { icon });
+      const marker = L.marker([cand.lat, cand.lng], { icon, zIndexOffset: isChosen ? 600 : 400 });
 
       marker.bindPopup(`
         <div style="font-family: sans-serif; font-size: 12px; color: #1e293b; min-width: 210px;">
@@ -523,10 +533,12 @@ export default function SimpleProjectDashboard({
       `);
 
       marker.on('click', () => {
+        lastPopupKeyRef.current = `cand:${cand.id}`;
         setSelectedCandidateId(cand.id);
         setSelectedStationId(null);
       });
       marker.addTo(markersLayerRef.current);
+      markerByKeyRef.current[`cand:${cand.id}`] = marker;
 
       // Add 2.5km Coverage radius for recommended stations
       if (showCoverageCircles && isChosen) {
@@ -539,6 +551,10 @@ export default function SimpleProjectDashboard({
         }).addTo(markersLayerRef.current);
       }
     });
+
+    if (lastPopupKeyRef.current && markerByKeyRef.current[lastPopupKeyRef.current]) {
+      markerByKeyRef.current[lastPopupKeyRef.current].openPopup();
+    }
 
   }, [cityData, optimizationResult, selectedCandidate, selectedStationId, mapReady, showDemandZones, showCoverageCircles]);
 
@@ -593,7 +609,15 @@ export default function SimpleProjectDashboard({
             {onSaveScenarioRemote && (
               <button
                 type="button"
-                onClick={() => onSaveScenarioRemote({ cityData, optimizationResult })}
+                onClick={() => {
+                  if (!isAuthenticated && onOpenAuth) {
+                    onOpenAuth();
+                    return;
+                  }
+                  setSavePlanName(`${cityData.name} — ${optimizationResult?.objectiveName || 'Coverage'} (${optimizationResult?.stationCount || 3} Stations)`);
+                  setSavePlanStatus(null);
+                  setIsSaveModalOpen(true);
+                }}
                 className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold flex items-center gap-1 transition-all"
               >
                 <BookmarkCheck className="w-3.5 h-3.5" />
@@ -785,9 +809,9 @@ export default function SimpleProjectDashboard({
                 <div className="bg-white/95 rounded-xl p-2.5 border border-slate-200/80 shadow-sm">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">New Fast Plugs</div>
                   <div className="flex items-baseline gap-1.5 mt-0.5">
-                    <span className="text-base font-extrabold text-slate-900">+{optimizationResult.metrics.impact.totalNewFastPlugs} Plugs</span>
+                    <span className="text-base font-extrabold text-slate-900">+{optimizationResult.metrics.impact.totalNewFastPlugs} DC</span>
                     <span className="text-[10px] font-semibold text-slate-500">
-                      ({optimizationResult.metrics.after.totalStations} hubs total)
+                      {optimizationResult.metrics.impact.totalNewAcPlugs ? `(+${optimizationResult.metrics.impact.totalNewAcPlugs} AC · ${optimizationResult.metrics.after.totalStations} hubs)` : `(${optimizationResult.metrics.after.totalStations} hubs total)`}
                     </span>
                   </div>
                 </div>
@@ -797,7 +821,7 @@ export default function SimpleProjectDashboard({
                   <div className="flex items-baseline gap-1.5 mt-0.5">
                     <span className="text-base font-extrabold text-indigo-700">{optimizationResult.metrics.impact.avgCandidateScore}/100</span>
                     <span className="text-[10px] font-semibold text-slate-500">
-                      ~{optimizationResult.metrics.impact.estDailySessionsPerStation} sess/day
+                      ~{optimizationResult.metrics.impact.estDailySessionsPerStation} sess/day/site
                     </span>
                   </div>
                 </div>
@@ -1185,7 +1209,7 @@ export default function SimpleProjectDashboard({
                   type="text"
                   value={directorySearch}
                   onChange={(e) => setDirectorySearch(e.target.value)}
-                  placeholder={`Search stations, corridors, or operators in ${cityData.name}...`}
+                  placeholder={`Search ${cityData.name} sites or operators...`}
                   className="w-full sm:w-80 bg-slate-50 border border-slate-200 focus:border-blue-500 focus:bg-white rounded-xl px-3 py-1.5 text-xs font-medium text-slate-800 outline-none transition-colors"
                 />
                 {directorySearch && (
@@ -1275,9 +1299,9 @@ export default function SimpleProjectDashboard({
                           </td>
                           <td className="p-3.5">
                             <div className="font-bold text-slate-900">{cand.name}</div>
-                            {(cand.address || cand.zone) && (
-                              <div className="text-[10px] text-slate-500">{cand.address || cand.zone}</div>
-                            )}
+                            <div className="text-[10px] text-slate-500">
+                              {cand.address && !cand.address.startsWith(cand.name) ? cand.address : (cand.zone || `${cityData.name} Expansion Corridor`)}
+                            </div>
                           </td>
                           <td className="p-3.5 font-mono font-medium text-slate-700">{cand.demand_score}/100</td>
                           <td className="p-3.5 font-mono font-medium text-slate-700">{cand.coverage_gap_score}/100</td>
@@ -1510,11 +1534,11 @@ export default function SimpleProjectDashboard({
                   <div className="bg-white rounded-xl p-3 border border-slate-200/80">
                     <span className="text-[10px] font-bold uppercase text-slate-400 block">Sensor Temp</span>
                     <strong className={`text-lg font-mono font-bold mt-0.5 block ${
-                      online && (m.temperature ?? 0) > 45 ? 'text-rose-600' : 'text-amber-700'
+                      online && (m.temperature ?? 0) >= 60 ? 'text-rose-600' : online && (m.temperature ?? 0) >= 48 ? 'text-amber-600' : 'text-emerald-700'
                     }`}>
                       {online && m.temperature !== null ? `${m.temperature} °C` : '—'}
                     </strong>
-                    <span className="text-[10px] text-slate-400">Cutoff &gt; 45°C</span>
+                    <span className="text-[10px] text-slate-400">Warn 48°C • Cutoff 60°C</span>
                   </div>
                 </div>
 
@@ -1755,59 +1779,126 @@ export default function SimpleProjectDashboard({
               {/* Authenticated Remote Breaker Controls */}
               <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Remote Circuit Breaker Control (BAY 1)</h4>
+                  <div className="flex items-center gap-2">
+                    <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Remote Circuit Breaker Control (BAY 1)</h4>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                      isAdmin ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'
+                    }`}>
+                      {isAdmin ? 'Admin Unlocked' : 'Admin Only'}
+                    </span>
+                  </div>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    {controlFeedback || 'Authenticated operators can start, stop, or trigger emergency cutoff on the ESP32 relay.'}
+                    {controlFeedback || (isAdmin
+                      ? 'Send live START, STOP, or EMERGENCY CUTOFF commands to the ESP32 relay.'
+                      : 'Sign in with an Administrator account to operate physical ESP32 relays.')}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
+                    disabled={!isAdmin}
+                    title={!isAdmin ? 'Administrator sign-in required' : 'Start Bay 1 charging'}
                     onClick={() => handleHardwareCommand('START', 'BAY_1')}
-                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1"
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-bold flex items-center gap-1"
                   >
                     <Play className="w-3.5 h-3.5" />
                     START
                   </button>
                   <button
                     type="button"
+                    disabled={!isAdmin}
+                    title={!isAdmin ? 'Administrator sign-in required' : 'Stop Bay 1 charging'}
                     onClick={() => handleHardwareCommand('STOP', 'BAY_1')}
-                    className="px-3 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1"
+                    className="px-3 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-800 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-bold flex items-center gap-1"
                   >
                     <Square className="w-3.5 h-3.5" />
                     STOP
                   </button>
                   <button
                     type="button"
+                    disabled={!isAdmin}
+                    title={!isAdmin ? 'Administrator sign-in required' : 'Trigger 60°C/manual emergency cutoff'}
                     onClick={() => handleHardwareCommand('EMERGENCY_CUTOFF', 'BAY_1')}
-                    className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1"
+                    className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-bold flex items-center gap-1"
                   >
                     <AlertTriangle className="w-3.5 h-3.5" />
                     EMERGENCY CUTOFF
                   </button>
+                  {!isAdmin && onOpenAuth && (
+                    <button
+                      type="button"
+                      onClick={onOpenAuth}
+                      className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
+                    >
+                      Admin Sign In
+                    </button>
+                  )}
                 </div>
               </div>
 
               {/* Persisted Telemetry History & Hardware Alerts */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-4 space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                       <History className="w-4 h-4 text-blue-600" />
-                      Recent Database Telemetry Snapshots (BAY 1)
+                      Database Telemetry Snapshots ({historyBay === 'BAY_2' ? 'BAY 2' : 'BAY 1'})
                     </h4>
-                    <button
-                      type="button"
-                      onClick={loadTelemetryHistory}
-                      className="text-[11px] font-bold text-blue-600 hover:underline"
-                    >
-                      Refresh
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setHistoryBay('BAY_1')}
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border ${
+                          historyBay === 'BAY_1' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        BAY 1
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHistoryBay('BAY_2')}
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border ${
+                          historyBay === 'BAY_2' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        BAY 2
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => loadTelemetryHistory(historyBay)}
+                        className="text-[11px] font-bold text-blue-600 hover:underline pl-1"
+                      >
+                        Refresh
+                      </button>
+                    </div>
                   </div>
+                  {telemetryHistory.length > 1 && (
+                    <div className="bg-white border border-slate-200/80 rounded-xl p-2.5 space-y-1">
+                      <div className="flex justify-between text-[10px] font-semibold text-slate-500">
+                        <span>Power Load Trend (W)</span>
+                        <span className="font-mono text-blue-700">
+                          Latest: {telemetryHistory[telemetryHistory.length - 1]?.power_w ?? 0} W
+                        </span>
+                      </div>
+                      <div className="flex items-end gap-1 h-10">
+                        {telemetryHistory.slice(-16).map((pt) => {
+                          const pct = Math.min(100, Math.max(8, Math.round(((pt.power_w || 0) / 3000) * 100)));
+                          return (
+                            <div
+                              key={pt.id}
+                              title={`${new Date(pt.recorded_at).toLocaleTimeString()}: ${pt.power_w ?? 0}W, ${pt.temperature_c ?? '--'}°C`}
+                              className={`flex-1 rounded-t ${pt.overload_active ? 'bg-rose-500' : 'bg-blue-500/80'}`}
+                              style={{ height: `${pct}%` }}
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                   {telemetryHistory.length === 0 ? (
                     <p className="text-xs text-slate-500">Connect Live Bays to begin recording time-series snapshots to PostgreSQL.</p>
                   ) : (
-                    <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
                       {telemetryHistory.slice(-8).reverse().map((row) => (
                         <div key={row.id} className="bg-white border border-slate-200/80 rounded-lg px-2.5 py-1.5 flex items-center justify-between text-[11px] font-mono">
                           <span className="text-slate-500">{new Date(row.recorded_at).toLocaleTimeString()}</span>
@@ -2137,20 +2228,20 @@ export default function SimpleProjectDashboard({
             ? ((tbLiveMetrics.bayStatus !== 'CHARGING')
                 ? 'LEDs OFF (Bay FREE)'
                 : (tbLiveMetrics.throttleLevel <= 50 || tbLiveMetrics.loadDecision === 'DEFER')
-                  ? 'SOLID RED LED (50% / Cutoff)'
+                  ? 'SOLID RED LED (50% Power / Cutoff)'
                   : (tbLiveMetrics.throttleLevel < 100)
-                    ? 'BLINKING RED LED (70% Throttle)'
-                    : 'GREEN LED GLOW (100% Full Charge)')
+                    ? 'BLINKING RED LED (70% Power Throttle)'
+                    : 'GREEN LED GLOW (100% Power Allocation)')
             : 'Connect ThingsBoard to view COM5 hardware';
 
           const b2LedText = b2Live
             ? ((tbBay2Metrics.bayStatus !== 'CHARGING')
                 ? 'Wokwi LEDs OFF (Bay FREE)'
                 : (tbBay2Metrics.throttleLevel <= 50 || tbBay2Metrics.loadDecision === 'DEFER')
-                  ? 'Wokwi SOLID RED LED (50% / Cutoff)'
+                  ? 'Wokwi SOLID RED LED (50% Power / Cutoff)'
                   : (tbBay2Metrics.throttleLevel < 100)
-                    ? 'Wokwi BLINKING RED LED (70% Throttle)'
-                    : 'Wokwi GREEN LED GLOW (100% Full Charge)')
+                    ? 'Wokwi BLINKING RED LED (70% Power Throttle)'
+                    : 'Wokwi GREEN LED GLOW (100% Power Allocation)')
             : 'Run BAY2 project in VS Code Wokwi Simulator';
 
           return (
@@ -2355,11 +2446,12 @@ export default function SimpleProjectDashboard({
                   </span>
                 </div>
                 <button
-                  disabled={isSyncingDualBay}
+                  disabled={isSyncingDualBay || !isAdmin}
+                  title={!isAdmin ? 'Administrator sign-in required to push SoC to live hardware' : 'Sync SoC to Bay 1 & Bay 2'}
                   onClick={() => syncDualBaySoCToBothNodes(dualBay1Soc, dualBay2Soc)}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-sm whitespace-nowrap"
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold rounded-xl shadow-sm whitespace-nowrap"
                 >
-                  Apply SoC % to Both Bays
+                  {isAdmin ? 'Apply SoC % to Both Bays' : 'Apply SoC % (Admin Only)'}
                 </button>
               </div>
             </div>
@@ -2428,9 +2520,13 @@ export default function SimpleProjectDashboard({
                 <div className="bg-slate-50/80 p-4 rounded-2xl border border-slate-200/80 text-center hover:bg-slate-50 transition-colors">
                   <span className="text-xs font-semibold text-slate-500 block">Target Fast Plugs</span>
                   <div className="text-2xl font-mono font-bold text-slate-900 mt-1">
-                    {optimizationResult.metrics.impact.totalNewFastPlugs} Plugs
+                    {optimizationResult.metrics.impact.totalNewFastPlugs} DC Plugs
                   </div>
-                  <span className="text-xs text-slate-500">120kW+ Dual Gun DC</span>
+                  <span className="text-xs text-slate-500">
+                    {optimizationResult.metrics.impact.totalNewAcPlugs
+                      ? `+${optimizationResult.metrics.impact.totalNewAcPlugs} AC Backup • Dual Gun`
+                      : '60kW–120kW DC Fast'}
+                  </span>
                 </div>
 
                 <div className="bg-slate-50/80 p-4 rounded-2xl border border-slate-200/80 text-center hover:bg-slate-50 transition-colors">
@@ -2722,6 +2818,93 @@ export default function SimpleProjectDashboard({
                   Save &amp; Connect
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isSaveModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <h3 className="text-base font-bold text-slate-900">Save &amp; Share Planning Scenario</h3>
+              <button
+                type="button"
+                onClick={() => setIsSaveModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 text-xs text-slate-600 space-y-1">
+              <div><strong>City:</strong> {cityData.name} • <strong>Goal:</strong> {optimizationResult.objectiveName}</div>
+              <div><strong>Scope:</strong> {optimizationResult.stationCount} Hubs (+{optimizationResult.metrics.impact.totalNewFastPlugs} DC Plugs) • <strong>Coverage:</strong> {optimizationResult.metrics.after.coverage}%</div>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-700 block mb-1">Scenario Name</label>
+              <input
+                type="text"
+                value={savePlanName}
+                onChange={(e) => setSavePlanName(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+
+            {savePlanStatus && (
+              <div className={`text-xs rounded-xl p-3 border ${
+                savePlanStatus.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'
+              }`}>
+                <div className="font-semibold">{savePlanStatus.message}</div>
+                {savePlanStatus.shareUrl && (
+                  <div className="mt-1.5 font-mono text-[11px] break-all bg-white/80 p-1.5 rounded border border-emerald-200">
+                    {savePlanStatus.shareUrl}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setIsSaveModalOpen(false)}
+                className="px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                disabled={isSavingPlan || !savePlanName.trim()}
+                onClick={async () => {
+                  setIsSavingPlan(true);
+                  setSavePlanStatus(null);
+                  try {
+                    const saved = await onSaveScenarioRemote({
+                      name: savePlanName.trim(),
+                      cityData,
+                      optimizationResult,
+                      silent: true
+                    });
+                    if (saved?.id) {
+                      const shareUrl = `${window.location.origin}?scenario=${saved.id}`;
+                      navigator.clipboard?.writeText(shareUrl).catch(() => {});
+                      setSavePlanStatus({
+                        ok: true,
+                        message: 'Saved to PostgreSQL and share link copied!',
+                        shareUrl
+                      });
+                    }
+                  } catch (err) {
+                    setSavePlanStatus({ ok: false, message: err.message || 'Failed to save scenario' });
+                  } finally {
+                    setIsSavingPlan(false);
+                  }
+                }}
+                className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm"
+              >
+                {isSavingPlan ? 'Saving...' : 'Save Scenario'}
+              </button>
             </div>
           </div>
         </div>

@@ -24,11 +24,19 @@ export default async function handler(req, res) {
       const cityId = query.cityId || 'bengaluru';
 
       const nowIso = new Date().toISOString();
-      await supabase
-        .from('bss_slots')
-        .update({ reserved_by: null, reserved_until: null })
-        .eq('city_id', cityId)
-        .lt('reserved_until', nowIso);
+      await Promise.all([
+        supabase
+          .from('bss_slots')
+          .update({ reserved_by: null, reserved_until: null })
+          .eq('city_id', cityId)
+          .lt('reserved_until', nowIso),
+        supabase
+          .from('bss_reservations')
+          .update({ status: 'EXPIRED' })
+          .eq('city_id', cityId)
+          .eq('status', 'RESERVED')
+          .lt('expires_at', nowIso)
+      ]);
 
       const [slotsRes, resRes] = await Promise.all([
         supabase

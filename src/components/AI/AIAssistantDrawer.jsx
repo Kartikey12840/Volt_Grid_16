@@ -1,6 +1,51 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Sparkles, Send, X, Bot, User, Loader2, Lightbulb, MessageSquare } from 'lucide-react';
 import { askPlanningAssistant } from '../../services/gemini.js';
+
+function renderInlineBold(text) {
+  const parts = String(text || '').split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return <strong key={i} className="font-bold text-white">{part.slice(2, -2)}</strong>;
+    }
+    return <React.Fragment key={i}>{part}</React.Fragment>;
+  });
+}
+
+function renderFormattedMessage(text) {
+  const lines = String(text || '').split(/\r?\n/);
+  return (
+    <div className="space-y-1.5">
+      {lines.map((line, idx) => {
+        const trimmed = line.trim();
+        if (!trimmed) return <div key={idx} className="h-1" />;
+        if (trimmed.startsWith('### ')) {
+          return (
+            <h4 key={idx} className="text-xs font-extrabold text-emerald-300 pt-1">
+              {renderInlineBold(trimmed.slice(4))}
+            </h4>
+          );
+        }
+        if (trimmed.startsWith('## ')) {
+          return (
+            <h3 key={idx} className="text-[13px] font-extrabold text-emerald-300 pt-1">
+              {renderInlineBold(trimmed.slice(3))}
+            </h3>
+          );
+        }
+        if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+          return (
+            <div key={idx} className="flex items-start gap-1.5 pl-1">
+              <span className="text-emerald-400 font-bold">•</span>
+              <span>{renderInlineBold(trimmed.slice(2))}</span>
+            </div>
+          );
+        }
+        return <p key={idx}>{renderInlineBold(trimmed)}</p>;
+      })}
+    </div>
+  );
+}
 
 const QUICK_PROMPTS = [
   'Why is this location ranked #1?',
@@ -26,6 +71,11 @@ I can explain why specific candidate sites were selected in **${cityData.name}**
   ]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const messagesEndRef = useRef(null);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, isLoading]);
 
   if (!isOpen) return null;
 
@@ -118,10 +168,10 @@ I can explain why specific candidate sites were selected in **${cityData.name}**
               className={`p-3 rounded-2xl max-w-[85%] leading-relaxed ${
                 msg.role === 'user'
                   ? 'bg-emerald-600 text-dark-950 font-medium rounded-tr-none'
-                  : 'bg-dark-850 border border-slate-800 text-slate-200 rounded-tl-none whitespace-pre-wrap'
+                  : 'bg-dark-850 border border-slate-800 text-slate-200 rounded-tl-none'
               }`}
             >
-              {msg.text}
+              {msg.role === 'assistant' ? renderFormattedMessage(msg.text) : msg.text}
             </div>
 
             {msg.role === 'user' && (
@@ -138,6 +188,7 @@ I can explain why specific candidate sites were selected in **${cityData.name}**
             <span>Analyzing scenario telemetry...</span>
           </div>
         )}
+        <div ref={messagesEndRef} />
       </div>
 
       {/* Input Bar */}

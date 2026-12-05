@@ -5,6 +5,23 @@ import { sendJson, sendError, readJsonBody, verifySameOrigin } from './_lib/http
 
 function buildFallbackReply({ prompt, candidate, optimizationResult, cityData, alerts = [], latestBay1 = null }) {
   const p = String(prompt || '').toLowerCase();
+  const targetCand =
+    (optimizationResult?.selectedCandidates || []).find(c =>
+      p.includes(String(c.name || '').toLowerCase().split(' ')[0])
+    ) || candidate;
+
+  if (p.includes('roi') || p.includes('cost') || p.includes('capex') || p.includes('revenue') || p.includes('payback') || p.includes('grid') || p.includes('load')) {
+    const siteName = targetCand?.name || `${cityData?.name || 'Selected'} Hub`;
+    const gridScore = targetCand?.grid_fit_score ?? 85;
+    const estSessions = optimizationResult?.metrics?.impact?.estDailySessionsPerStation || 35;
+    const estDailyKwh = estSessions * 22; // ~22 kWh avg fast charge session
+    const estMonthlyRevLakhs = +((estDailyKwh * 12 * 30) / 100000).toFixed(2); // @ ₹12/kWh
+    return `### Grid Load & Operator Economics — ${siteName}\n` +
+      `- **Grid Substation Fit:** **${gridScore}/100** (${targetCand?.suggested_config || 'Dual-Gun DC Fast Hub'})\n` +
+      `- **Edge-AI Load Cap Benefit:** Dynamic Bay 1 ↔ Bay 2 arbitration limits feeder spikes under transformer caps, avoiding costly 11kV transformer upgrades.\n` +
+      `- **Modeled Throughput:** ~**${estSessions} sessions/day** (~${estDailyKwh} kWh/day dispensed)\n` +
+      `- **Estimated Gross Revenue (@ ₹12/kWh):** ~**₹${estMonthlyRevLakhs} Lakhs/month** (modeled estimate; actual ROI depends on local DISCOM tariff & land lease).`;
+  }
 
   if (p.includes('alert') || p.includes('temp') || p.includes('hardware') || p.includes('fault')) {
     if (alerts.length > 0) {
@@ -19,13 +36,13 @@ function buildFallbackReply({ prompt, candidate, optimizationResult, cityData, a
     }
   }
 
-  if (p.includes('why') && candidate) {
-    return `### Why ${candidate.name} is Ranked #${candidate.rank || 1} (Score: ${candidate.composite_score}/100)\n` +
-      `- **Demand Index:** ${candidate.demand_score}/100\n` +
-      `- **Coverage Gap:** ${candidate.coverage_gap_score}/100\n` +
-      `- **Grid Fit:** ${candidate.grid_fit_score}/100\n` +
-      `- **Recommended Config:** ${candidate.suggested_config}\n` +
-      (candidate.reasons?.length ? `\n**Key Rationale:** ${candidate.reasons.join('; ')}.` : '');
+  if (p.includes('why') && targetCand) {
+    return `### Why ${targetCand.name} is Ranked #${targetCand.rank || 1} (Score: ${targetCand.composite_score}/100)\n` +
+      `- **Demand Index:** ${targetCand.demand_score}/100\n` +
+      `- **Coverage Gap:** ${targetCand.coverage_gap_score}/100\n` +
+      `- **Grid Fit:** ${targetCand.grid_fit_score}/100\n` +
+      `- **Recommended Config:** ${targetCand.suggested_config}\n` +
+      (targetCand.reasons?.length ? `\n**Key Rationale:** ${targetCand.reasons.join('; ')}.` : '');
   }
 
   if (optimizationResult?.selectedCandidates?.length) {

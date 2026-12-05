@@ -3,6 +3,22 @@ import { calculateHaversineDistance } from './geo.js';
 
 const STANDARD_COVERAGE_RADIUS_KM = 2.5;
 
+function parsePlugCounts(suggestedConfig = '') {
+  const str = String(suggestedConfig || '');
+  const parts = str.split('+');
+  let dc = 0;
+  let ac = 0;
+  for (const part of parts) {
+    const m = part.match(/(\d+)\s*x/i);
+    if (!m) continue;
+    const count = Number(m[1]) || 0;
+    if (/\bAC\b/i.test(part)) ac += count;
+    else dc += count;
+  }
+  if (dc === 0 && ac === 0) dc = 4;
+  return { dc, ac };
+}
+
 /**
  * Calculates dynamic candidate composite score based on current objective weights
  */
@@ -127,6 +143,14 @@ export function runOptimization({
     ? Math.round(selectedCandidates.reduce((acc, c) => acc + c.estimated_utilization, 0) / selectedCandidates.length)
     : cityData.baselineAvgUtilization;
 
+  const plugTotals = selectedCandidates.reduce(
+    (acc, c) => {
+      const counts = parsePlugCounts(c.suggested_config);
+      return { dc: acc.dc + counts.dc, ac: acc.ac + counts.ac };
+    },
+    { dc: 0, ac: 0 }
+  );
+
   return {
     objective: objectiveId,
     objectiveName: objective.name,
@@ -153,7 +177,8 @@ export function runOptimization({
           selectedCandidates.reduce((sum, c) => sum + c.composite_score, 0) / Math.max(1, selectedCandidates.length)
         ),
         estDailySessionsPerStation: Math.round((avgUtilization / 100) * 0.55 * 80), // ~32-45 sessions/day
-        totalNewFastPlugs: targetCount * 4
+        totalNewFastPlugs: plugTotals.dc || targetCount * 4,
+        totalNewAcPlugs: plugTotals.ac
       }
     }
   };
