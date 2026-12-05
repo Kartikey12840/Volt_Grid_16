@@ -1,10 +1,11 @@
 import { getSupabaseAdmin } from './supabase.js';
 
 export function getThingsBoardServerConfig() {
+  const clean = v => (v || '').replace(/^\uFEFF/, '').trim();
   return {
-    host: (process.env.TB_HOST || 'https://thingsboard.cloud').trim().replace(/\/+$/, ''),
-    bay1Token: (process.env.TB_BAY1_TOKEN || '').trim(),
-    bay2Token: (process.env.TB_BAY2_TOKEN || '').trim()
+    host: clean(process.env.TB_HOST || 'https://thingsboard.cloud').replace(/\/+$/, ''),
+    bay1Token: clean(process.env.TB_BAY1_TOKEN),
+    bay2Token: clean(process.env.TB_BAY2_TOKEN)
   };
 }
 

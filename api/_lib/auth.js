@@ -6,7 +6,7 @@ const COOKIE_NAME = 'vg_session';
 const TOKEN_TTL_SEC = 60 * 60 * 24 * 7; // 7 days
 
 function getJwtSecret() {
-  const secret = process.env.JWT_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const secret = (process.env.JWT_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || '').replace(/^\uFEFF/, '').trim();
   if (!secret) throw new Error('Missing JWT_SECRET environment variable');
   return secret;
 }
