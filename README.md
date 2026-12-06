@@ -50,7 +50,7 @@ Before flashing `firmware/esp32-charging-bay`, put your Wi-Fi credentials and Th
 
 ## Stack
 
-- React 18, Vite, Tailwind CSS, Lucide icons
+- React 18 (build-time SSR pre-rendered `dist/index.html` + client hydration), Vite, Tailwind CSS, Lucide icons
 - Leaflet with Google / Carto / ESRI tile layers
 - Supabase PostgreSQL database with RLS policies and SQL migrations (`supabase/`)
 - Vercel serverless endpoints (`api/`) for auth, Supabase persistence, ThingsBoard telemetry, and Gemini assistant requests
@@ -92,7 +92,9 @@ Volt_Grid_16/
 │   └── screenshots/                             # UI screenshots
 ├── firmware/
 │   └── esp32-charging-bay/      # ESP32 PlatformIO source code
+├── public/                      # Static SEO/routing assets (404.html, robots.txt, sitemap.xml, og-preview.svg)
 ├── scripts/
+│   ├── prerender.mjs            # Build-time React SSR HTML pre-renderer
 │   └── seed-supabase.mjs        # Database seed helper
 ├── src/                         # React frontend, map engine, city data, optimizer
 ├── supabase/
