@@ -2469,17 +2469,19 @@ export default function SimpleProjectDashboard({
                   <span className="text-blue-700 font-semibold">Peak Rush: 08:00–10:00 &amp; 17:00–20:00</span>
                 </div>
 
-                <div className="overflow-x-auto pb-2">
-                  <div className="flex items-end gap-0.5 sm:gap-1 h-28 pt-4 min-w-[280px]">
+                <div className="w-full overflow-hidden">
+                  <div className="flex items-stretch gap-0.5 sm:gap-1 h-28 pt-2 w-full">
                     {DEFAULT_HOURLY_BUSYNESS.map((item, idx) => (
-                      <div key={idx} className="flex-1 min-w-0 flex flex-col items-center gap-1 group relative">
-                        <div
-                          className={`w-full rounded-t-md transition-all ${
-                            item.busyPct > 80 ? 'bg-rose-500' : item.busyPct > 50 ? 'bg-amber-500' : 'bg-blue-500'
-                          }`}
-                          style={{ height: `${item.busyPct}%` }}
-                        />
-                        <span className={`text-[9px] text-slate-600 pt-1 font-mono whitespace-nowrap ${
+                      <div key={idx} className="flex-1 min-w-0 h-full flex flex-col justify-end items-center gap-1">
+                        <div className="w-full flex-1 flex items-end">
+                          <div
+                            className={`w-full rounded-t-sm transition-all ${
+                              item.busyPct > 80 ? 'bg-rose-500' : item.busyPct > 50 ? 'bg-amber-500' : 'bg-blue-500'
+                            }`}
+                            style={{ height: `${Math.max(8, item.busyPct)}%` }}
+                          />
+                        </div>
+                        <span className={`text-[9px] leading-none text-slate-600 font-mono whitespace-nowrap ${
                           idx % 3 === 0 ? 'inline' : 'hidden sm:inline'
                         }`}>
                           {item.hour.split(':')[0]}h
