@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>404 — Page Not Found | VoltGrid AI</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: #0b0f17;
+        color: #f1f5f9;
+      }
+      .card {
+        max-width: 480px;
+        width: 100%;
+        background: #111827;
+        border: 1px solid #334155;
+        border-radius: 20px;
+        padding: 32px;
+        text-align: center;
+        box-shadow: 0 20px 40px rgba(0, 0, 0, 0.45);
+      }
+      .badge {
+        display: inline-block;
+        padding: 4px 12px;
+        border-radius: 999px;
+        background: rgba(239, 68, 68, 0.15);
+        border: 1px solid rgba(239, 68, 68, 0.4);
+        color: #fca5a5;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+      h1 {
+        margin: 16px 0 8px;
+        font-size: 28px;
+        font-weight: 800;
+        color: #ffffff;
+      }
+      p {
+        margin: 0 0 24px;
+        font-size: 14px;
+        line-height: 1.6;
+        color: #cbd5e1;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        justify-content: center;
+      }
+      a {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        padding: 10px 20px;
+        border-radius: 12px;
+        font-size: 14px;
+        font-weight: 700;
+        text-decoration: none;
+      }
+      .primary {
+        background: #2563eb;
+        color: #ffffff;
+      }
+      .primary:hover {
+        background: #1d4ed8;
+      }
+      .secondary {
+        background: #1e293b;
+        color: #e2e8f0;
+        border: 1px solid #475569;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <span class="badge">HTTP 404 • Route Offline</span>
+      <h1>Grid Sector Not Found</h1>
+      <p>
+        The VoltGrid AI route you requested does not exist or has moved. Return to the main dashboard to plan EV hubs, monitor ESP32 telemetry, or inspect battery swap racks.
+      </p>
+      <div class="actions">
+        <a class="primary" href="/">Return to VoltGrid Dashboard</a>
+        <a class="secondary" href="/?tab=hardware">Open IoT Telemetry</a>
+      </div>
+    </main>
+  </body>
+</html>

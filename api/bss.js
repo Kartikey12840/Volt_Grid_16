@@ -1,7 +1,13 @@
 import { getSupabaseAdmin } from './_lib/supabase.js';
-import { requireAuth, requireAdmin, writeActivityLog } from './_lib/auth.js';
+import { getSessionUser, requireAuth, requireAdmin, writeActivityLog } from './_lib/auth.js';
 import { checkRateLimit } from './_lib/rateLimit.js';
 import { sendJson, sendError, readJsonBody, getQuery, verifySameOrigin } from './_lib/http.js';
+
+function maskVehicleReg(reg, slotNumber) {
+  const s = String(reg || '').trim();
+  if (!s) return `PACK-${String(slotNumber || 0).padStart(2, '0')}`;
+  return `${s.slice(0, 2)}-••-••••`;
+}
 
 function computeBssSummary(slots = []) {
   const total = slots.length || 20;
@@ -38,6 +44,9 @@ export default async function handler(req, res) {
           .lt('expires_at', nowIso)
       ]);
 
+      const user = await getSessionUser(req);
+      const isPrivileged = Boolean(user);
+
       const [slotsRes, resRes] = await Promise.all([
         supabase
           .from('bss_slots')
@@ -46,7 +55,7 @@ export default async function handler(req, res) {
           .order('slot_number'),
         supabase
           .from('bss_reservations')
-          .select('id, city_id, slot_number, driver_name, vehicle_reg, status, reserved_at, expires_at')
+          .select('id, city_id, slot_number, user_id, driver_name, vehicle_reg, status, reserved_at, expires_at')
           .eq('city_id', cityId)
           .order('reserved_at', { ascending: false })
           .limit(12)
@@ -54,12 +63,27 @@ export default async function handler(req, res) {
 
       if (slotsRes.error) return sendError(res, 500, slotsRes.error.message);
 
-      const slots = slotsRes.data || [];
+      const slots = (slotsRes.data || []).map(s => ({
+        ...s,
+        reserved_by: isPrivileged ? s.reserved_by : (s.reserved_by ? 'reserved' : null)
+      }));
+
+      const reservations = (resRes.data || []).map(r => {
+        const canSeeIdentity = Boolean(user && (user.role === 'admin' || r.user_id === user.id));
+        const { user_id, ...rest } = r;
+        if (canSeeIdentity) return rest;
+        return {
+          ...rest,
+          driver_name: 'Verified Fleet Operator',
+          vehicle_reg: maskVehicleReg(r.vehicle_reg, r.slot_number)
+        };
+      });
+
       return sendJson(res, 200, {
         cityId,
         slots,
         summary: computeBssSummary(slots),
-        reservations: resRes.data || []
+        reservations
       });
     }
 

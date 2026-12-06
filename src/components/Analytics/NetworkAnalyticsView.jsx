@@ -116,12 +116,12 @@ export default function NetworkAnalyticsView({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Coverage Lift Progression Chart */}
         <div className="bg-dark-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-              <BarChart3 className="w-4 h-4 text-emerald-400" />
-              Coverage Lift by Sequential Station Deployment
-            </h3>
-            <span className="text-[10px] text-slate-500 font-mono">MCLP Marginal Diminishing Returns</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <h2 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+              <BarChart3 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>Coverage Lift by Sequential Station Deployment</span>
+            </h2>
+            <span className="text-[11px] text-slate-300 font-mono">MCLP Marginal Diminishing Returns</span>
           </div>
 
           <div className="space-y-3 pt-2">
@@ -147,12 +147,12 @@ export default function NetworkAnalyticsView({
 
         {/* Demand Zones & Coverage Status Table */}
         <div className="bg-dark-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-              <Activity className="w-4 h-4 text-cyan-400" />
-              Zone Demand Index vs Initial Coverage
-            </h3>
-            <span className="text-[10px] text-slate-500">{cityData.demandZones.length} Key Zones</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <h2 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+              <Activity className="w-4 h-4 text-cyan-400 shrink-0" />
+              <span>Zone Demand Index vs Initial Coverage</span>
+            </h2>
+            <span className="text-[11px] text-slate-300">{cityData.demandZones.length} Key Zones</span>
           </div>
 
           <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1 text-xs">

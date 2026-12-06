@@ -68,10 +68,15 @@
   box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.5) !important;
 }
 
+/* Custom Leaflet Map Controls & Reduced Motion */
 .leaflet-control-zoom a {
   background-color: #101927 !important;
-  color: #94a3b8 !important;
+  color: #e2e8f0 !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+  width: 44px !important;
+  height: 44px !important;
+  line-height: 44px !important;
+  font-size: 18px !important;
 }
 
 .leaflet-control-zoom a:hover {
@@ -167,4 +172,59 @@ html, body {
   background: rgba(16, 25, 39, 0.75);
   backdrop-filter: blur(12px);
   border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* Primary Dashboard Dark Theme Toggle Support */
+.voltgrid-dark {
+  background-color: #0b0f17 !important;
+  color: #f1f5f9 !important;
+}
+.voltgrid-dark > header,
+.voltgrid-dark .bg-white,
+.voltgrid-dark .bg-white\/95,
+.voltgrid-dark .bg-white\/90 {
+  background-color: #111827 !important;
+  color: #f1f5f9 !important;
+  border-color: #334155 !important;
+}
+.voltgrid-dark .bg-slate-50,
+.voltgrid-dark .bg-slate-50\/80,
+.voltgrid-dark .bg-slate-50\/90,
+.voltgrid-dark .bg-slate-100,
+.voltgrid-dark .bg-slate-100\/70,
+.voltgrid-dark .bg-slate-100\/80 {
+  background-color: #162032 !important;
+  color: #e2e8f0 !important;
+  border-color: #334155 !important;
+}
+.voltgrid-dark .text-slate-900,
+.voltgrid-dark .text-slate-800,
+.voltgrid-dark .text-slate-700 {
+  color: #f1f5f9 !important;
+}
+.voltgrid-dark .text-slate-600,
+.voltgrid-dark .text-slate-500 {
+  color: #cbd5e1 !important;
+}
+.voltgrid-dark input,
+.voltgrid-dark select {
+  background-color: #0b0f17 !important;
+  color: #f1f5f9 !important;
+  border-color: #475569 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  .animate-pulse-ring,
+  .animate-pulse-ring-cyan,
+  .animate-float-slow,
+  .animate-pulse,
+  .animate-spin {
+    animation: none !important;
+  }
 }

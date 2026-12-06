@@ -40,8 +40,10 @@ export default function Navbar({
       {/* 1. Brand & City Selector */}
       <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
         <button
-          onClick={() => setActiveView('landing')}
-          className="flex items-center gap-2 text-left group"
+          type="button"
+          onClick={() => setActiveView('simple')}
+          aria-label="VoltGrid AI home dashboard"
+          className="min-h-[44px] flex items-center gap-2 text-left group pr-1"
         >
           <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold transition-colors">
             <Zap className="w-4 h-4 fill-white" />
@@ -62,8 +64,9 @@ export default function Navbar({
           <MapPin className="w-3.5 h-3.5 text-blue-400" />
           <select
             value={currentCityId}
+            aria-label="Select city"
             onChange={(e) => onCityChange(e.target.value)}
-            className="bg-transparent text-xs font-semibold text-slate-200 focus:outline-none cursor-pointer pr-1"
+            className="bg-transparent text-xs font-semibold text-slate-200 focus:outline-none cursor-pointer pr-1 min-h-[36px]"
           >
             {CITIES_LIST.map(city => (
               <option key={city.id} value={city.id} className="bg-slate-900 text-slate-200">
@@ -84,13 +87,14 @@ export default function Navbar({
       </div>
 
       {/* 2. Center Navigation Links */}
-      <nav className="hidden xl:flex items-center gap-1 bg-[#0b0f17] p-1 rounded-lg border border-slate-800 flex-shrink-0">
+      <nav aria-label="Portal navigation" className="hidden xl:flex items-center gap-1 bg-[#0b0f17] p-1 rounded-lg border border-slate-800 flex-shrink-0">
         <button
+          type="button"
           onClick={() => setActiveView('planning')}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold border transition-colors ${
             activeView === 'planning'
-              ? 'bg-slate-800 text-white border border-slate-700'
-              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
+              ? 'bg-slate-800 text-white border-slate-600'
+              : 'border-transparent text-slate-300 hover:text-white hover:bg-slate-800/40'
           }`}
         >
           <Sliders className="w-3.5 h-3.5" />
@@ -98,11 +102,12 @@ export default function Navbar({
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveView('analytics')}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold border transition-colors ${
             activeView === 'analytics'
-              ? 'bg-slate-800 text-white border border-slate-700'
-              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
+              ? 'bg-slate-800 text-white border-slate-600'
+              : 'border-transparent text-slate-300 hover:text-white hover:bg-slate-800/40'
           }`}
         >
           <BarChart3 className="w-3.5 h-3.5" />
@@ -110,11 +115,12 @@ export default function Navbar({
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveView('scenarios')}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold border transition-colors ${
             activeView === 'scenarios'
-              ? 'bg-slate-800 text-white border border-slate-700'
-              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
+              ? 'bg-slate-800 text-white border-slate-600'
+              : 'border-transparent text-slate-300 hover:text-white hover:bg-slate-800/40'
           }`}
         >
           <BookmarkCheck className="w-3.5 h-3.5" />
@@ -123,11 +129,12 @@ export default function Navbar({
 
         {isAuthenticated && (
           <button
+            type="button"
             onClick={() => setActiveView('user_dashboard')}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold border transition-colors ${
               activeView === 'user_dashboard'
-                ? 'bg-slate-800 text-white border border-slate-700'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
+                ? 'bg-slate-800 text-white border-slate-600'
+                : 'border-transparent text-slate-300 hover:text-white hover:bg-slate-800/40'
             }`}
           >
             <LayoutDashboard className="w-3.5 h-3.5" />
@@ -137,11 +144,12 @@ export default function Navbar({
 
         {isAdmin && (
           <button
+            type="button"
             onClick={() => setActiveView('admin_console')}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold border transition-colors ${
               activeView === 'admin_console'
-                ? 'bg-slate-800 text-white border border-slate-700'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
+                ? 'bg-slate-800 text-white border-slate-600'
+                : 'border-transparent text-slate-300 hover:text-white hover:bg-slate-800/40'
             }`}
           >
             <ShieldCheck className="w-3.5 h-3.5" />

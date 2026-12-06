@@ -114,16 +114,18 @@ I can explain why specific candidate sites were selected in **${cityData.name}**
             <MessageSquare className="w-4 h-4" />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-slate-100 flex items-center gap-1.5">
-              Planning & Technical Assistant
-            </h3>
-            <p className="text-[10px] text-slate-400 font-mono">Context: {cityData.name} • Active Scenario</p>
+            <h2 className="text-sm font-bold text-slate-100 flex items-center gap-1.5">
+              Planning &amp; Technical Assistant
+            </h2>
+            <p className="text-[10px] text-slate-300 font-mono">Context: {cityData.name} • Active Scenario</p>
           </div>
         </div>
 
         <button
+          type="button"
           onClick={onClose}
-          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors"
+          aria-label="Close AI planning assistant"
+          className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-300 hover:text-slate-100 hover:bg-slate-800 transition-colors"
         >
           <X className="w-5 h-5" />
         </button>
@@ -204,13 +206,15 @@ I can explain why specific candidate sites were selected in **${cityData.name}**
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
+            aria-label="Ask the AI planning assistant"
             placeholder="Ask about site suitability, coverage lift, or tradeoffs..."
-            className="flex-1 bg-dark-950 border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+            className="flex-1 min-h-[44px] bg-dark-950 border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-slate-100 placeholder-slate-400 focus:outline-none focus:border-emerald-500"
           />
           <button
             type="submit"
             disabled={!input.trim() || isLoading}
-            className="p-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white font-semibold transition-all shadow-sm"
+            aria-label="Send message to AI assistant"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white font-semibold transition-all shadow-sm"
           >
             <Send className="w-4 h-4" />
           </button>

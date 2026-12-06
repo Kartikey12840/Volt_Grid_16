@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://voltgrid-smartgrid.vercel.app/sitemap.xml

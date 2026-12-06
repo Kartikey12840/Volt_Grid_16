@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
@@ -37,7 +37,10 @@ import {
   ShieldCheck as ShieldIcon,
   LogIn,
   LogOut,
-  History
+  History,
+  Menu,
+  Sun,
+  Moon
 } from 'lucide-react';
 import { CITIES_LIST, getCityData } from '../../data/cities.js';
 import { runOptimization } from '../../utils/optimizer.js';
@@ -49,7 +52,9 @@ import { downloadScenarioCSV, printScenarioReport } from '../../utils/export.js'
 import { escapeHtml } from '../../utils/sanitize.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { apiFetch } from '../../services/apiClient.js';
-import AIAssistantDrawer from '../AI/AIAssistantDrawer.jsx';
+import SiteFooter from '../Common/SiteFooter.jsx';
+
+const AIAssistantDrawer = lazy(() => import('../AI/AIAssistantDrawer.jsx'));
 import {
   getThingsBoardConfig,
   saveThingsBoardConfig,
@@ -66,11 +71,14 @@ export default function SimpleProjectDashboard({
   initialScenario = null,
   onOpenAuth,
   onNavigateView,
-  onSaveScenarioRemote
+  onSaveScenarioRemote,
+  onSyncUrlState
 }) {
   const { currentUser, isAuthenticated, isAdmin, logout } = useAuth();
   // 1. Navigation Tab: 'map' | 'directory' | 'hardware' | 'swap' | 'balancer' | 'analytics'
-  const [activeTab, setActiveTab] = useState('map');
+  const [activeTab, setActiveTab] = useState(initialScenario?.tab || 'map');
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isDarkMode, setIsDarkMode] = useState(false);
 
   // 2. City & Optimization State
   const [currentCityId, setCurrentCityId] = useState(initialScenario?.cityId || 'bengaluru');
@@ -89,11 +97,42 @@ export default function SimpleProjectDashboard({
 
   useEffect(() => {
     if (initialScenario) {
+      if (initialScenario.tab) setActiveTab(initialScenario.tab);
       if (initialScenario.cityId) setCurrentCityId(initialScenario.cityId);
       if (initialScenario.stationCount) setStationCount(initialScenario.stationCount);
       if (initialScenario.objective) setObjectiveId(initialScenario.objective);
     }
   }, [initialScenario]);
+
+  const updateDashboardTab = (nextTab) => {
+    setActiveTab(nextTab);
+    setIsMobileMenuOpen(false);
+    onSyncUrlState?.({ tab: nextTab, city: currentCityId, stations: stationCount, obj: objectiveId });
+  };
+
+  const updateDashboardCity = (nextCityId) => {
+    setCurrentCityId(nextCityId);
+    onSyncUrlState?.({ tab: activeTab, city: nextCityId, stations: stationCount, obj: objectiveId });
+  };
+
+  const updateStationBudget = (nextCount) => {
+    setStationCount(nextCount);
+    onSyncUrlState?.({ tab: activeTab, city: currentCityId, stations: nextCount, obj: objectiveId });
+  };
+
+  const updateObjective = (nextObj) => {
+    setObjectiveId(nextObj);
+    onSyncUrlState?.({ tab: activeTab, city: currentCityId, stations: stationCount, obj: nextObj });
+  };
+
+  const handleReturnHome = () => {
+    updateDashboardTab('map');
+    setSelectedStationId(null);
+    setSelectedCandidateId(null);
+    setIsMobileMenuOpen(false);
+    lastPopupKeyRef.current = null;
+    onSyncUrlState?.({ tab: 'map', city: currentCityId, stations: stationCount, obj: objectiveId });
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -186,7 +225,7 @@ export default function SimpleProjectDashboard({
       setSelectedStationId(site.id);
       setSelectedCandidateId(null);
     }
-    setActiveTab('map');
+    updateDashboardTab('map');
     setTimeout(() => {
       if (mapInstanceRef.current && site.lat && site.lng) {
         mapInstanceRef.current.flyTo([site.lat, site.lng], 13.5, { duration: 0.7 });
@@ -223,16 +262,24 @@ export default function SimpleProjectDashboard({
   const [isSavingPlan, setIsSavingPlan] = useState(false);
   const [bssData, setBssData] = useState(null);
   const [bssBusy, setBssBusy] = useState(false);
+  const [isRefreshingBss, setIsRefreshingBss] = useState(false);
   const [bssMessage, setBssMessage] = useState('');
   const [bssVehicleReg, setBssVehicleReg] = useState('KA-01-EV-2026');
   const lastCrossSyncRef = useRef('');
+  const bssRefreshInFlightRef = useRef(false);
 
   const loadBssState = async (targetCityId = currentCityId) => {
+    if (bssRefreshInFlightRef.current) return;
+    bssRefreshInFlightRef.current = true;
+    setIsRefreshingBss(true);
     try {
       const res = await apiFetch(`/api/bss?cityId=${encodeURIComponent(targetCityId)}`);
       if (res?.slots) setBssData(res);
     } catch {
       // keep existing UI state if offline
+    } finally {
+      bssRefreshInFlightRef.current = false;
+      setIsRefreshingBss(false);
     }
   };
 
@@ -480,11 +527,13 @@ export default function SimpleProjectDashboard({
       const isSelected = selectedStationId === stn.id;
       const ports = stn.ports || stn.fast_plugs || 4;
       const iconHtml = `
-        <div style="background-color: ${isSelected ? '#047857' : '#059669'}; color: white; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 13px; border: ${isSelected ? '3px solid #fbbf24' : '2px solid white'}; box-shadow: 0 2px 6px rgba(0,0,0,0.3);">
-          ⚡
+        <div style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;">
+          <div style="background-color: ${isSelected ? '#047857' : '#059669'}; color: white; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 13px; border: ${isSelected ? '3px solid #fbbf24' : '2px solid white'}; box-shadow: 0 2px 6px rgba(0,0,0,0.3);">
+            ⚡
+          </div>
         </div>
       `;
-      const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [28, 28], iconAnchor: [14, 14] });
+      const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [44, 44], iconAnchor: [22, 22] });
       const marker = L.marker([stn.lat, stn.lng], { icon, zIndexOffset: 100 });
       marker.bindPopup(`
         <div style="font-family: sans-serif; font-size: 12px; color: #1e293b; min-width: 190px;">
@@ -513,11 +562,13 @@ export default function SimpleProjectDashboard({
       const bgColor = isChosen ? (isFocus ? '#1d4ed8' : '#2563eb') : (isFocus ? '#334155' : '#64748b');
       const border = isFocus ? '3px solid #fbbf24' : '2px solid white';
       const iconHtml = `
-        <div style="background-color: ${bgColor}; color: white; min-width: 28px; height: 28px; padding: 0 4px; border-radius: 14px; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 11px; border: ${border}; box-shadow: 0 2px 6px rgba(0,0,0,0.35);">
-          ${isChosen ? `#${chosenRank}` : '•'}
+        <div style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;">
+          <div style="background-color: ${bgColor}; color: white; min-width: 28px; height: 28px; padding: 0 4px; border-radius: 14px; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 11px; border: ${border}; box-shadow: 0 2px 6px rgba(0,0,0,0.35);">
+            ${isChosen ? `#${chosenRank}` : '•'}
+          </div>
         </div>
       `;
-      const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [28, 28], iconAnchor: [14, 14] });
+      const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [44, 44], iconAnchor: [22, 22] });
       const marker = L.marker([cand.lat, cand.lng], { icon, zIndexOffset: isChosen ? 600 : 400 });
 
       marker.bindPopup(`
@@ -558,13 +609,27 @@ export default function SimpleProjectDashboard({
 
   }, [cityData, optimizationResult, selectedCandidate, selectedStationId, mapReady, showDemandZones, showCoverageCircles]);
 
+  const navTabs = [
+    { id: 'map', label: '📍 Interactive Map & Placement', desc: 'Google Map & Station Budget' },
+    { id: 'directory', label: '📋 All Locations Directory', desc: '8 Candidates & 12 Existing' },
+    { id: 'hardware', label: '⚙️ IoT Hardware Telemetry', desc: 'Sensor & Emergency Cutoff' },
+    { id: 'swap', label: '🔄 Battery Swapping (BSS)', desc: 'Inventory & Probability' },
+    { id: 'balancer', label: '🚗 Dynamic Power Balancer', desc: 'Multi-Car Smart Sharing' },
+    { id: 'analytics', label: '📊 Coverage & Reports', desc: 'Demographics & CSV' },
+  ];
+
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-slate-800 font-sans flex flex-col antialiased">
+    <div className={`min-h-screen font-sans flex flex-col antialiased ${isDarkMode ? 'voltgrid-dark bg-slate-950 text-slate-100' : 'bg-[#f8fafc] text-slate-800'}`}>
       {/* 1. CLEAN TOP HEADER */}
       <header className="bg-white/95 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white font-bold text-lg shadow-sm">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={handleReturnHome}
+            aria-label="Return to VoltGrid AI home map"
+            className="min-h-[44px] flex items-center gap-3 text-left rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600 pr-2"
+          >
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white font-bold text-lg shadow-sm shrink-0">
               ⚡
             </div>
             <div>
@@ -572,23 +637,25 @@ export default function SimpleProjectDashboard({
                 <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
                   VoltGrid AI
                 </h1>
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200/80">
+                <span className="hidden sm:inline text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200/80">
                   Edge AI · IoT · Smart Grid
                 </span>
               </div>
-              <p className="text-xs text-slate-500 font-medium">
+              <p className="hidden sm:block text-xs text-slate-600 font-medium">
                 Geo-Sited EV Infrastructure &amp; Edge-AI Smart Grid Control
               </p>
             </div>
-          </div>
+          </button>
 
-          {/* City Selector + Platform Actions */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-slate-500">City:</span>
+          {/* Desktop City Selector + Platform Actions */}
+          <div className="hidden md:flex flex-wrap items-center gap-2">
+            <label htmlFor="dashboard-city-select" className="text-xs font-semibold text-slate-600">City:</label>
             <select
+              id="dashboard-city-select"
+              aria-label="Select city"
               value={currentCityId}
-              onChange={(e) => setCurrentCityId(e.target.value)}
-              className="bg-slate-50 border border-slate-200 hover:border-slate-300 text-slate-700 text-xs font-semibold rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500/20 cursor-pointer shadow-sm transition-colors"
+              onChange={(e) => updateDashboardCity(e.target.value)}
+              className="min-h-[44px] bg-slate-50 border border-slate-300 hover:border-slate-400 text-slate-800 text-xs font-semibold rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer shadow-sm transition-colors"
             >
               {CITIES_LIST.map(city => (
                 <option key={city.id} value={city.id}>
@@ -599,8 +666,18 @@ export default function SimpleProjectDashboard({
 
             <button
               type="button"
+              onClick={() => setIsDarkMode((d) => !d)}
+              aria-label={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              className="min-w-[44px] min-h-[44px] px-2.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-bold flex items-center justify-center gap-1 transition-colors"
+            >
+              {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setIsAIOpen(true)}
-              className="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold flex items-center gap-1 transition-all"
+              className="min-h-[44px] px-3 py-2 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold flex items-center gap-1.5 transition-all"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>AI Assistant</span>
@@ -618,7 +695,7 @@ export default function SimpleProjectDashboard({
                   setSavePlanStatus(null);
                   setIsSaveModalOpen(true);
                 }}
-                className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold flex items-center gap-1 transition-all"
+                className="min-h-[44px] px-3 py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold flex items-center gap-1.5 transition-all"
               >
                 <BookmarkCheck className="w-3.5 h-3.5" />
                 <span>Save Plan</span>
@@ -629,7 +706,7 @@ export default function SimpleProjectDashboard({
               <button
                 type="button"
                 onClick={() => onNavigateView('scenarios')}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-all"
+                className="min-h-[44px] px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 text-xs font-semibold transition-all"
               >
                 Scenarios
               </button>
@@ -639,7 +716,7 @@ export default function SimpleProjectDashboard({
               <button
                 type="button"
                 onClick={() => onNavigateView('admin_console')}
-                className="px-2.5 py-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-xs font-bold flex items-center gap-1 transition-all"
+                className="min-h-[44px] px-3 py-2 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 text-xs font-bold flex items-center gap-1 transition-all"
               >
                 <ShieldIcon className="w-3.5 h-3.5" />
                 <span>Admin</span>
@@ -648,16 +725,17 @@ export default function SimpleProjectDashboard({
 
             {isAuthenticated ? (
               <div className="flex items-center gap-1.5 pl-1">
-                <span className="text-xs font-bold text-slate-700 bg-slate-100 px-2.5 py-1.5 rounded-lg border border-slate-200">
+                <span className="min-h-[44px] flex items-center text-xs font-bold text-slate-800 bg-slate-100 px-3 py-2 rounded-lg border border-slate-200">
                   {currentUser?.avatar || '🧭'} {currentUser?.name?.split(' ')[0]}
                 </span>
                 <button
                   type="button"
                   onClick={logout}
+                  aria-label="Sign Out"
                   title="Sign Out"
-                  className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 transition-all"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 transition-all"
                 >
-                  <LogOut className="w-3.5 h-3.5" />
+                  <LogOut className="w-4 h-4" />
                 </button>
               </div>
             ) : (
@@ -665,7 +743,7 @@ export default function SimpleProjectDashboard({
                 <button
                   type="button"
                   onClick={onOpenAuth}
-                  className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1 shadow-sm transition-all"
+                  className="min-h-[44px] px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all"
                 >
                   <LogIn className="w-3.5 h-3.5" />
                   <span>Sign In</span>
@@ -673,33 +751,149 @@ export default function SimpleProjectDashboard({
               )
             )}
           </div>
+
+          {/* Mobile Menu Toggle Button (< 768px) */}
+          <div className="flex md:hidden items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsDarkMode((d) => !d)}
+              aria-label={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-slate-100 text-slate-800 border border-slate-300"
+            >
+              {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsMobileMenuOpen((o) => !o)}
+              aria-expanded={isMobileMenuOpen}
+              aria-label={isMobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm"
+            >
+              {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+          </div>
         </div>
 
-        {/* Navigation Tabs Bar */}
-        <div className="bg-slate-100/70 border-t border-slate-200/70 px-4 sm:px-6 overflow-x-auto">
+        {/* Desktop Navigation Tabs Bar */}
+        <nav aria-label="Primary dashboard sections" className="hidden md:block bg-slate-100/80 border-t border-slate-200/80 px-4 sm:px-6 overflow-x-auto">
           <div className="max-w-7xl mx-auto flex flex-wrap items-center gap-1.5 py-2">
-            {[
-              { id: 'map', label: '📍 Interactive Map & Placement', desc: 'Google Map & Station Budget' },
-              { id: 'directory', label: '📋 All Locations Directory', desc: '8 Candidates & 12 Existing' },
-              { id: 'hardware', label: '⚙️ IoT Hardware Telemetry', desc: 'Sensor & Emergency Cutoff' },
-              { id: 'swap', label: '🔄 Battery Swapping (BSS)', desc: 'Inventory & Probability' },
-              { id: 'balancer', label: '🚗 Dynamic Power Balancer', desc: 'Multi-Car Smart Sharing' },
-              { id: 'analytics', label: '📊 Coverage & Reports', desc: 'Demographics & CSV' },
-            ].map(tab => (
+            {navTabs.map(tab => (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 ${
+                type="button"
+                onClick={() => updateDashboardTab(tab.id)}
+                className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs whitespace-nowrap transition-all flex items-center gap-1.5 ${
                   activeTab === tab.id
-                    ? 'bg-white text-blue-700 shadow-sm border border-slate-200/80 font-bold'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 font-semibold'
+                    ? 'bg-white text-blue-700 shadow-sm border border-slate-300 font-bold'
+                    : 'text-slate-700 hover:text-slate-900 hover:bg-white/70 font-semibold'
                 }`}
               >
                 <span>{tab.label}</span>
               </button>
             ))}
           </div>
-        </div>
+        </nav>
+
+        {/* Collapsible Mobile Drawer Menu */}
+        {isMobileMenuOpen && (
+          <nav aria-label="Mobile dashboard menu" className="md:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-3 shadow-lg">
+            <div className="space-y-1">
+              <label htmlFor="mobile-city-select" className="text-xs font-bold text-slate-700 block">City Network:</label>
+              <select
+                id="mobile-city-select"
+                aria-label="Select city"
+                value={currentCityId}
+                onChange={(e) => {
+                  updateDashboardCity(e.target.value);
+                  setIsMobileMenuOpen(false);
+                }}
+                className="w-full min-h-[44px] bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold rounded-xl px-3 py-2"
+              >
+                {CITIES_LIST.map(city => (
+                  <option key={city.id} value={city.id}>
+                    {city.name} ({city.candidatesCount || 8} Candidates, {city.stationsCount || 12} Existing)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 gap-1.5">
+              {navTabs.map(tab => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => updateDashboardTab(tab.id)}
+                  className={`min-h-[44px] w-full text-left px-3.5 py-2.5 rounded-xl text-xs flex items-center justify-between border ${
+                    activeTab === tab.id
+                      ? 'bg-blue-50 text-blue-800 border-blue-300 font-bold'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 font-semibold'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => { setIsAIOpen(true); setIsMobileMenuOpen(false); }}
+                className="min-h-[44px] px-3 py-2 rounded-xl bg-indigo-50 text-indigo-800 border border-indigo-200 text-xs font-bold flex items-center justify-center gap-1"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>AI Assistant</span>
+              </button>
+              {onNavigateView && (
+                <button
+                  type="button"
+                  onClick={() => { setIsMobileMenuOpen(false); onNavigateView('scenarios'); }}
+                  className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 text-slate-800 border border-slate-200 text-xs font-bold"
+                >
+                  Scenarios
+                </button>
+              )}
+              {onSaveScenarioRemote && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMobileMenuOpen(false);
+                    if (!isAuthenticated && onOpenAuth) {
+                      onOpenAuth();
+                      return;
+                    }
+                    setSavePlanName(`${cityData.name} — ${optimizationResult?.objectiveName || 'Coverage'} (${optimizationResult?.stationCount || 3} Stations)`);
+                    setSavePlanStatus(null);
+                    setIsSaveModalOpen(true);
+                  }}
+                  className="min-h-[44px] px-3 py-2 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold flex items-center justify-center gap-1"
+                >
+                  <BookmarkCheck className="w-3.5 h-3.5" />
+                  <span>Save Plan</span>
+                </button>
+              )}
+              {isAuthenticated ? (
+                <button
+                  type="button"
+                  onClick={() => { setIsMobileMenuOpen(false); logout(); }}
+                  className="min-h-[44px] px-3 py-2 rounded-xl bg-rose-50 text-rose-800 border border-rose-200 text-xs font-bold"
+                >
+                  Sign Out ({currentUser?.name?.split(' ')[0]})
+                </button>
+              ) : (
+                onOpenAuth && (
+                  <button
+                    type="button"
+                    onClick={() => { setIsMobileMenuOpen(false); onOpenAuth(); }}
+                    className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center justify-center gap-1"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    <span>Sign In</span>
+                  </button>
+                )
+              )}
+            </div>
+          </nav>
+        )}
       </header>
 
       {/* 2. MAIN BODY CONTENT */}
@@ -707,7 +901,7 @@ export default function SimpleProjectDashboard({
         {mapFallbackNote && (
           <div className="bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-xl px-4 py-2 flex items-center justify-between">
             <span>{mapFallbackNote}</span>
-            <button type="button" onClick={() => setMapFallbackNote('')} className="font-bold text-amber-700 hover:text-amber-900">✕</button>
+            <button type="button" onClick={() => setMapFallbackNote('')} aria-label="Dismiss map notice" className="min-w-[44px] min-h-[44px] flex items-center justify-center font-bold text-amber-800 hover:text-amber-950">✕</button>
           </div>
         )}
 
@@ -750,10 +944,10 @@ export default function SimpleProjectDashboard({
                   </div>
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm font-bold text-slate-900">
+                      <h2 className="text-sm font-bold text-slate-900">
                         Geospatial EV Station Siting — {cityData.name} Network Expansion
-                      </h3>
-                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 border border-blue-200">
+                      </h2>
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200">
                         {cityData.candidateSites.length} Candidates · {cityData.existingStations.length} Operational
                       </span>
                     </div>
@@ -770,11 +964,13 @@ export default function SimpleProjectDashboard({
                     {Array.from({ length: cityData.candidateSites.length }, (_, i) => i + 1).map(count => (
                       <button
                         key={count}
-                        onClick={() => setStationCount(count)}
-                        className={`w-7 h-7 rounded-lg font-bold text-xs transition-colors ${
+                        type="button"
+                        onClick={() => updateStationBudget(count)}
+                        aria-label={`Select station budget ${count}`}
+                        className={`min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] rounded-lg font-bold text-xs transition-colors ${
                           effectiveStationCount === count
                             ? 'bg-blue-600 text-white shadow-sm'
-                            : 'text-slate-600 hover:bg-slate-100 hover:text-blue-700'
+                            : 'text-slate-700 hover:bg-slate-100 hover:text-blue-700'
                         }`}
                       >
                         {count}
@@ -787,47 +983,47 @@ export default function SimpleProjectDashboard({
               {/* Before -> After City Impact KPI Strip + Objective Weight Breakdown */}
               <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 pt-2 border-t border-blue-200/50">
                 <div className="bg-white/95 rounded-xl p-2.5 border border-slate-200/80 shadow-sm">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Network Coverage</div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-600">Network Coverage</div>
                   <div className="flex items-baseline gap-1.5 mt-0.5">
-                    <span className="text-xs font-semibold text-slate-400 line-through">{optimizationResult.metrics.before.coverage}%</span>
+                    <span className="text-xs font-semibold text-slate-600 line-through">{optimizationResult.metrics.before.coverage}%</span>
                     <span className="text-base font-extrabold text-emerald-700">{optimizationResult.metrics.after.coverage}%</span>
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
                       +{optimizationResult.metrics.impact.coverageLift}%
                     </span>
                   </div>
                 </div>
 
                 <div className="bg-white/95 rounded-xl p-2.5 border border-slate-200/80 shadow-sm">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Demand Served</div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-600">Demand Served</div>
                   <div className="flex items-baseline gap-1.5 mt-0.5">
-                    <span className="text-xs font-semibold text-slate-400">{optimizationResult.metrics.before.demandServed}%</span>
-                    <span className="text-slate-400 text-xs">→</span>
+                    <span className="text-xs font-semibold text-slate-600">{optimizationResult.metrics.before.demandServed}%</span>
+                    <span className="text-slate-600 text-xs">→</span>
                     <span className="text-base font-extrabold text-blue-700">{optimizationResult.metrics.after.demandServed}%</span>
                   </div>
                 </div>
 
                 <div className="bg-white/95 rounded-xl p-2.5 border border-slate-200/80 shadow-sm">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">New Fast Plugs</div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-600">New Fast Plugs</div>
                   <div className="flex items-baseline gap-1.5 mt-0.5">
                     <span className="text-base font-extrabold text-slate-900">+{optimizationResult.metrics.impact.totalNewFastPlugs} DC</span>
-                    <span className="text-[10px] font-semibold text-slate-500">
+                    <span className="text-[10px] font-semibold text-slate-600">
                       {optimizationResult.metrics.impact.totalNewAcPlugs ? `(+${optimizationResult.metrics.impact.totalNewAcPlugs} AC · ${optimizationResult.metrics.after.totalStations} hubs)` : `(${optimizationResult.metrics.after.totalStations} hubs total)`}
                     </span>
                   </div>
                 </div>
 
                 <div className="bg-white/95 rounded-xl p-2.5 border border-slate-200/80 shadow-sm">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Avg Site Score</div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-600">Avg Site Score</div>
                   <div className="flex items-baseline gap-1.5 mt-0.5">
                     <span className="text-base font-extrabold text-indigo-700">{optimizationResult.metrics.impact.avgCandidateScore}/100</span>
-                    <span className="text-[10px] font-semibold text-slate-500">
+                    <span className="text-[10px] font-semibold text-slate-600">
                       ~{optimizationResult.metrics.impact.estDailySessionsPerStation} sess/day/site
                     </span>
                   </div>
                 </div>
 
                 <div className="col-span-2 lg:col-span-1 bg-white/95 rounded-xl p-2.5 border border-slate-200/80 shadow-sm">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Active Weights</div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-600 mb-1">Active Weights</div>
                   <div className="flex flex-wrap gap-1">
                     {weightPills.map((w) => (
                       <span
@@ -845,14 +1041,16 @@ export default function SimpleProjectDashboard({
             {/* Controls Bar: Goal, Layer Toggles, Map Provider */}
             <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-bold text-slate-700 flex items-center gap-1">
+                <label htmlFor="objective-select" className="font-bold text-slate-700 flex items-center gap-1">
                   <Sliders className="w-3.5 h-3.5 text-blue-600" />
                   Optimization Goal:
-                </span>
+                </label>
                 <select
+                  id="objective-select"
+                  aria-label="Optimization Goal"
                   value={objectiveId}
-                  onChange={(e) => setObjectiveId(e.target.value)}
-                  className="bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-lg px-3 py-1.5 font-semibold text-slate-700 cursor-pointer transition-colors shadow-sm"
+                  onChange={(e) => updateObjective(e.target.value)}
+                  className="min-h-[44px] bg-slate-50 border border-slate-300 hover:border-slate-400 rounded-lg px-3 py-2 font-semibold text-slate-800 cursor-pointer transition-colors shadow-sm"
                 >
                   <option value="max_coverage">Maximize Network Coverage (Fill Voids)</option>
                   <option value="high_demand">Serve Highest EV Demand Corridors</option>
@@ -864,26 +1062,28 @@ export default function SimpleProjectDashboard({
 
               {/* Layer Toggles */}
               <div className="flex flex-wrap items-center gap-1.5 bg-slate-100/80 p-1 rounded-xl border border-slate-200/80">
-                <span className="text-[11px] font-bold text-slate-500 px-1.5 flex items-center gap-1">
+                <span className="text-[11px] font-bold text-slate-700 px-1.5 flex items-center gap-1">
                   <Layers className="w-3.5 h-3.5" />
                   Layers:
                 </span>
                 <button
+                  type="button"
                   onClick={() => setShowDemandZones((v) => !v)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
+                  className={`min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-bold transition-all ${
                     showDemandZones
-                      ? 'bg-amber-500 text-white shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-amber-700 text-white shadow-sm'
+                      : 'text-slate-700 hover:text-slate-900'
                   }`}
                 >
                   {showDemandZones ? '✓ Demand Zones' : 'Demand Zones'}
                 </button>
                 <button
+                  type="button"
                   onClick={() => setShowCoverageCircles((v) => !v)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
+                  className={`min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-bold transition-all ${
                     showCoverageCircles
                       ? 'bg-blue-600 text-white shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
+                      : 'text-slate-700 hover:text-slate-900'
                   }`}
                 >
                   {showCoverageCircles ? '✓ 2.5 km Radii' : '2.5 km Radii'}
@@ -892,28 +1092,32 @@ export default function SimpleProjectDashboard({
 
               {/* Map Provider Selector */}
               <div className="flex flex-wrap items-center gap-1 bg-slate-100/80 p-1 rounded-xl border border-slate-200/80">
-                <span className="text-[11px] font-bold text-slate-500 px-1.5">Map View:</span>
+                <span className="text-[11px] font-bold text-slate-700 px-1.5">Map View:</span>
                 <button
+                  type="button"
                   onClick={() => setBaseMap('google_roadmap')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${baseMap === 'google_roadmap' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                  className={`min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-bold transition-all ${baseMap === 'google_roadmap' ? 'bg-white text-blue-700 shadow-sm border border-slate-200' : 'text-slate-700 hover:text-slate-900'}`}
                 >
                   Road
                 </button>
                 <button
+                  type="button"
                   onClick={() => setBaseMap('google_hybrid')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${baseMap === 'google_hybrid' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                  className={`min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-bold transition-all ${baseMap === 'google_hybrid' ? 'bg-white text-blue-700 shadow-sm border border-slate-200' : 'text-slate-700 hover:text-slate-900'}`}
                 >
                   Satellite
                 </button>
                 <button
+                  type="button"
                   onClick={() => setBaseMap('google_traffic')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${baseMap === 'google_traffic' ? 'bg-rose-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                  className={`min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-bold transition-all ${baseMap === 'google_traffic' ? 'bg-rose-700 text-white shadow-sm' : 'text-slate-700 hover:text-slate-900'}`}
                 >
                   Traffic
                 </button>
                 <button
+                  type="button"
                   onClick={() => setBaseMap('dark')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${baseMap === 'dark' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                  className={`min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-bold transition-all ${baseMap === 'dark' ? 'bg-white text-blue-700 shadow-sm border border-slate-200' : 'text-slate-700 hover:text-slate-900'}`}
                 >
                   Dark
                 </button>
@@ -974,8 +1178,8 @@ export default function SimpleProjectDashboard({
                               </span>
                             )}
                           </div>
-                          <h4 className="text-sm font-extrabold text-slate-900 leading-snug">{inspSite.name}</h4>
-                          <p className="text-[11px] text-slate-500 mt-0.5">
+                          <h3 className="text-sm font-extrabold text-slate-900 leading-snug">{inspSite.name}</h3>
+                          <p className="text-[11px] text-slate-600 mt-0.5">
                             {inspSite.address || `${inspSite.lat?.toFixed(4)}, ${inspSite.lng?.toFixed(4)}`}
                           </p>
                         </div>
@@ -1022,16 +1226,16 @@ export default function SimpleProjectDashboard({
                           {/* Hardware & Nearest Station Proximity */}
                           <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 text-[11px]">
                             <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
-                              <span className="text-[10px] font-bold uppercase text-slate-400 block">Suggested Config</span>
+                              <span className="text-[10px] font-bold uppercase text-slate-600 block">Suggested Config</span>
                               <strong className="text-slate-800">{inspSite.suggested_config || '4x 120kW DC Fast'}</strong>
                             </div>
                             <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
-                              <span className="text-[10px] font-bold uppercase text-slate-400 block">Nearest Existing Hub</span>
+                              <span className="text-[10px] font-bold uppercase text-slate-600 block">Nearest Existing Hub</span>
                               <strong className="text-slate-800">
                                 {nearestOperational?.km != null ? `${nearestOperational.km} km away` : 'N/A'}
                               </strong>
                               {nearestOperational?.station && (
-                                <span className="text-[10px] text-slate-500 block truncate">
+                                <span className="text-[10px] text-slate-600 block truncate">
                                   {nearestOperational.station.name}
                                 </span>
                               )}
@@ -1078,16 +1282,16 @@ export default function SimpleProjectDashboard({
                         <div className="space-y-3 text-xs">
                           <div className="grid grid-cols-2 gap-2">
                             <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
-                              <span className="text-[10px] font-bold uppercase text-slate-400 block">Operator</span>
+                              <span className="text-[10px] font-bold uppercase text-slate-600 block">Operator</span>
                               <strong className="text-slate-800">{inspSite.operator || 'Public Network'}</strong>
                             </div>
                             <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
-                              <span className="text-[10px] font-bold uppercase text-slate-400 block">Charging Ports</span>
+                              <span className="text-[10px] font-bold uppercase text-slate-600 block">Charging Ports</span>
                               <strong className="text-slate-800">{inspSite.ports || inspSite.fast_plugs || 4} Active Ports</strong>
                             </div>
                           </div>
                           <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
-                            <span className="text-[10px] font-bold uppercase text-slate-400 block">Charger Specification</span>
+                            <span className="text-[10px] font-bold uppercase text-slate-600 block">Charger Specification</span>
                             <strong className="text-slate-800">
                               {inspSite.charger_type || inspSite.connectors?.join(', ') || 'DC Fast (CCS2)'}
                             </strong>
@@ -1121,12 +1325,13 @@ export default function SimpleProjectDashboard({
             {/* Recommended Stations Summary Cards Grid */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-600">
                   Top {optimizationResult.selectedCandidates.length} Selected Locations ({activeObjective?.name})
-                </h4>
+                </h2>
                 <button
-                  onClick={() => setActiveTab('directory')}
-                  className="text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1"
+                  type="button"
+                  onClick={() => updateDashboardTab('directory')}
+                  className="min-h-[44px] px-2 text-xs font-bold text-blue-700 hover:text-blue-900 flex items-center gap-1"
                 >
                   Compare All {cityData.candidateSites.length} Sites in Directory
                   <ChevronRight className="w-3.5 h-3.5" />
@@ -1151,20 +1356,20 @@ export default function SimpleProjectDashboard({
                         Score: {cand.composite_score}/100
                       </span>
                     </div>
-                    <h4 className="text-sm font-bold text-slate-900">{cand.name}</h4>
-                    <p className="text-xs text-slate-500 mt-1 line-clamp-1">{cand.address || cand.zone}</p>
+                    <h3 className="text-sm font-bold text-slate-900">{cand.name}</h3>
+                    <p className="text-xs text-slate-600 mt-1 line-clamp-1">{cand.address || cand.zone}</p>
 
                     <div className="mt-3 pt-2.5 border-t border-slate-100 grid grid-cols-3 gap-2 text-[11px]">
                       <div>
-                        <span className="text-slate-400 block text-[10px]">Marginal Lift</span>
+                        <span className="text-slate-600 block text-[10px]">Marginal Lift</span>
                         <strong className="text-emerald-700 font-bold">+{cand.marginalLift ?? cand.estimated_coverage_lift}%</strong>
                       </div>
                       <div>
-                        <span className="text-slate-400 block text-[10px]">Grid Score</span>
+                        <span className="text-slate-600 block text-[10px]">Grid Score</span>
                         <strong className="text-slate-800 font-semibold">{cand.grid_fit_score ?? cand.grid_score ?? 85}/100</strong>
                       </div>
                       <div>
-                        <span className="text-slate-400 block text-[10px]">Fast Plugs</span>
+                        <span className="text-slate-600 block text-[10px]">Fast Plugs</span>
                         <strong className="text-slate-800 font-semibold">{cand.suggested_config || '4x 120kW DC'}</strong>
                       </div>
                     </div>
@@ -1205,17 +1410,21 @@ export default function SimpleProjectDashboard({
             {/* Search & Filter Toolbar */}
             <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+                <label htmlFor="directory-search" className="sr-only">Search charging sites or operators</label>
                 <input
+                  id="directory-search"
                   type="text"
+                  aria-label={`Search ${cityData.name} sites or operators`}
                   value={directorySearch}
                   onChange={(e) => setDirectorySearch(e.target.value)}
                   placeholder={`Search ${cityData.name} sites or operators...`}
-                  className="w-full sm:w-80 bg-slate-50 border border-slate-200 focus:border-blue-500 focus:bg-white rounded-xl px-3 py-1.5 text-xs font-medium text-slate-800 outline-none transition-colors"
+                  className="min-h-[44px] w-full sm:w-80 bg-slate-50 border border-slate-300 focus:border-blue-600 focus:bg-white rounded-xl px-3 py-2 text-xs font-medium text-slate-800 outline-none transition-colors"
                 />
                 {directorySearch && (
                   <button
+                    type="button"
                     onClick={() => setDirectorySearch('')}
-                    className="px-2 py-1 text-[11px] font-bold text-slate-500 hover:text-slate-800 bg-slate-100 rounded-lg"
+                    className="min-h-[44px] px-3 py-2 text-[11px] font-bold text-slate-700 hover:text-slate-900 bg-slate-100 rounded-lg"
                   >
                     Clear
                   </button>
@@ -1224,25 +1433,28 @@ export default function SimpleProjectDashboard({
 
               <div className="flex flex-wrap items-center gap-1.5 bg-slate-100/80 p-1 rounded-xl border border-slate-200/80">
                 <button
+                  type="button"
                   onClick={() => setDirectoryFilter('all')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
-                    directoryFilter === 'all' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  className={`min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-bold transition-all ${
+                    directoryFilter === 'all' ? 'bg-white text-blue-700 shadow-sm border border-slate-200' : 'text-slate-700 hover:text-slate-900'
                   }`}
                 >
                   All ({rankedCandidateRows.length})
                 </button>
                 <button
+                  type="button"
                   onClick={() => setDirectoryFilter('selected')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
-                    directoryFilter === 'selected' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  className={`min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-bold transition-all ${
+                    directoryFilter === 'selected' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-700 hover:text-slate-900'
                   }`}
                 >
                   Top {optimizationResult.stationCount} Selected
                 </button>
                 <button
+                  type="button"
                   onClick={() => setDirectoryFilter('remaining')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
-                    directoryFilter === 'remaining' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  className={`min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-bold transition-all ${
+                    directoryFilter === 'remaining' ? 'bg-white text-slate-900 shadow-sm border border-slate-200' : 'text-slate-700 hover:text-slate-900'
                   }`}
                 >
                   Remaining ({Math.max(0, rankedCandidateRows.length - optimizationResult.stationCount)})
@@ -1254,11 +1466,11 @@ export default function SimpleProjectDashboard({
             <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-sm space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
                 <div>
-                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
                     <MapPin className="w-5 h-5 text-blue-600" />
                     Candidate Expansion Locations ({filteredCandidates.length} of {rankedCandidateRows.length} Ranked)
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  </h2>
+                  <p className="text-xs text-slate-600 mt-0.5">
                     Dynamically sorted by <strong>{activeObjective?.name}</strong> — Target Selection: Top {optimizationResult.stationCount}
                   </p>
                 </div>
@@ -1338,22 +1550,22 @@ export default function SimpleProjectDashboard({
             <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-sm space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
                 <div>
-                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
                     <Zap className="w-5 h-5 text-emerald-600" />
                     Operational Charging Stations Directory ({filteredExisting.length} of {cityData.existingStations.length} Active Hubs)
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  </h2>
+                  <p className="text-xs text-slate-600 mt-0.5">
                     Currently active public and private charging stations across {cityData.name}
                   </p>
                 </div>
-                <span className="text-xs bg-emerald-50 text-emerald-700 font-bold px-3 py-1 rounded-full border border-emerald-100 shadow-sm">
+                <span className="text-xs bg-emerald-50 text-emerald-800 font-bold px-3 py-1 rounded-full border border-emerald-200 shadow-sm">
                   {cityData.existingStations.reduce((acc, s) => acc + (s.ports || s.fast_plugs || 4), 0)} Total Charging Ports
                 </span>
               </div>
 
               <div className="overflow-x-auto rounded-xl border border-slate-100">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50/90 text-slate-500 font-bold text-[10px] tracking-wider uppercase border-b border-slate-200/80">
+                  <thead className="bg-slate-50/90 text-slate-600 font-bold text-[10px] tracking-wider uppercase border-b border-slate-200/80">
                     <tr>
                       <th className="p-3.5">#</th>
                       <th className="p-3.5">Station Name</th>
@@ -1368,12 +1580,12 @@ export default function SimpleProjectDashboard({
                   <tbody className="divide-y divide-slate-100">
                     {filteredExisting.map((stn, idx) => (
                       <tr key={stn.id} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="p-3.5 font-mono text-slate-400">{idx + 1}</td>
+                        <td className="p-3.5 font-mono text-slate-600">{idx + 1}</td>
                         <td className="p-3.5 font-bold text-slate-900">{stn.name}</td>
-                        <td className="p-3.5 text-slate-600 font-medium">{stn.operator}</td>
+                        <td className="p-3.5 text-slate-700 font-medium">{stn.operator}</td>
                         <td className="p-3.5 font-mono font-bold text-slate-800">{stn.ports || stn.fast_plugs || 4} Ports</td>
-                        <td className="p-3.5 font-mono font-bold text-emerald-600">{stn.power_kw} kW</td>
-                        <td className="p-3.5 text-slate-500">{stn.charger_type || stn.connectors?.join(', ') || 'DC Fast (CCS2)'}</td>
+                        <td className="p-3.5 font-mono font-bold text-emerald-700">{stn.power_kw} kW</td>
+                        <td className="p-3.5 text-slate-600">{stn.charger_type || stn.connectors?.join(', ') || 'DC Fast (CCS2)'}</td>
                         <td className="p-3.5 whitespace-nowrap">
                           <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 font-bold px-2.5 py-0.5 rounded-full text-[11px] border border-emerald-100">
                             ● Active 24/7
@@ -1439,13 +1651,13 @@ export default function SimpleProjectDashboard({
                 {/* Bay Header */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200/80">
                   <div>
-                    <h4 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                    <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
                       <span className={`w-2.5 h-2.5 rounded-full ${
-                        !online ? 'bg-slate-300' : isCharging ? 'bg-emerald-500 animate-pulse' : 'bg-blue-400'
+                        !online ? 'bg-slate-400' : isCharging ? 'bg-emerald-500 animate-pulse' : 'bg-blue-400'
                       }`} />
                       {title}
-                    </h4>
-                    <span className="text-[11px] font-mono text-slate-500">{subtitle}</span>
+                    </h3>
+                    <span className="text-[11px] font-mono text-slate-600">{subtitle}</span>
                   </div>
 
                   <div className="flex items-center gap-1.5">
@@ -1499,17 +1711,17 @@ export default function SimpleProjectDashboard({
                 {/* Primary 4 Live Metrics */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="bg-white rounded-xl p-3 border border-slate-200/80">
-                    <span className="text-[10px] font-bold uppercase text-slate-400 block">Grid Voltage</span>
+                    <span className="text-[10px] font-bold uppercase text-slate-600 block">Grid Voltage</span>
                     <strong className="text-lg font-mono font-bold text-slate-900 mt-0.5 block">
                       {online && m.voltage !== null ? `${m.voltage} V` : '—'}
                     </strong>
-                    <span className="text-[10px] text-slate-400">0–250 V range</span>
+                    <span className="text-[10px] text-slate-600">0–250 V range</span>
                   </div>
 
                   <div className="bg-white rounded-xl p-3 border border-slate-200/80">
-                    <span className="text-[10px] font-bold uppercase text-slate-400 block">Current Draw</span>
+                    <span className="text-[10px] font-bold uppercase text-slate-600 block">Current Draw</span>
                     <strong className={`text-lg font-mono font-bold mt-0.5 block ${
-                      online && (m.current ?? 0) > 16 ? 'text-rose-600' : 'text-emerald-700'
+                      online && (m.current ?? 0) > 16 ? 'text-rose-700' : 'text-emerald-700'
                     }`}>
                       {online && m.current !== null ? `${m.current} A` : '—'}
                     </strong>
@@ -1524,21 +1736,21 @@ export default function SimpleProjectDashboard({
                   </div>
 
                   <div className="bg-white rounded-xl p-3 border border-slate-200/80">
-                    <span className="text-[10px] font-bold uppercase text-slate-400 block">Active Power</span>
+                    <span className="text-[10px] font-bold uppercase text-slate-600 block">Active Power</span>
                     <strong className="text-lg font-mono font-bold text-blue-700 mt-0.5 block">
                       {online && m.powerWatts !== null ? `${m.powerWatts} W` : '—'}
                     </strong>
-                    <span className="text-[10px] text-slate-400">Live V × I</span>
+                    <span className="text-[10px] text-slate-600">Live V × I</span>
                   </div>
 
                   <div className="bg-white rounded-xl p-3 border border-slate-200/80">
-                    <span className="text-[10px] font-bold uppercase text-slate-400 block">Sensor Temp</span>
+                    <span className="text-[10px] font-bold uppercase text-slate-600 block">Sensor Temp</span>
                     <strong className={`text-lg font-mono font-bold mt-0.5 block ${
-                      online && (m.temperature ?? 0) >= 60 ? 'text-rose-600' : online && (m.temperature ?? 0) >= 48 ? 'text-amber-600' : 'text-emerald-700'
+                      online && (m.temperature ?? 0) >= 60 ? 'text-rose-700' : online && (m.temperature ?? 0) >= 48 ? 'text-amber-700' : 'text-emerald-700'
                     }`}>
                       {online && m.temperature !== null ? `${m.temperature} °C` : '—'}
                     </strong>
-                    <span className="text-[10px] text-slate-400">Warn 48°C • Cutoff 60°C</span>
+                    <span className="text-[10px] text-slate-600">Warn 48°C • Cutoff 60°C</span>
                   </div>
                 </div>
 
@@ -1546,7 +1758,7 @@ export default function SimpleProjectDashboard({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="bg-white rounded-xl p-3 border border-slate-200/80 flex items-center justify-between">
                     <div>
-                      <span className="text-[10px] font-bold uppercase text-slate-400 block">Session Energy &amp; Tariff</span>
+                      <span className="text-[10px] font-bold uppercase text-slate-600 block">Session Energy &amp; Tariff</span>
                       <strong className="text-sm font-mono font-bold text-emerald-700">
                         {online && m.energyWh !== null ? `${m.energyWh.toFixed(2)} Wh` : '—'}
                       </strong>
@@ -1555,7 +1767,7 @@ export default function SimpleProjectDashboard({
                       <strong className="text-sm text-slate-900 block">
                         {online && m.sessionCostINR !== null ? `₹${m.sessionCostINR.toFixed(2)}` : '—'}
                       </strong>
-                      <span className="text-[10px] text-slate-500">
+                      <span className="text-[10px] text-slate-600">
                         {online ? `@ ₹${m.tariffRateINR ?? 12}/kWh` : 'Off'}
                       </span>
                     </div>
@@ -1563,7 +1775,7 @@ export default function SimpleProjectDashboard({
 
                   <div className="bg-white rounded-xl p-3 border border-slate-200/80 flex items-center justify-between">
                     <div>
-                      <span className="text-[10px] font-bold uppercase text-slate-400 block">On-Chip Edge AI</span>
+                      <span className="text-[10px] font-bold uppercase text-slate-600 block">On-Chip Edge AI</span>
                       <strong className="text-sm font-mono font-bold text-purple-700">
                         {online && m.predictedArrivalProb !== null ? `${Math.round(m.predictedArrivalProb * 100)}% Arrival` : '—'}
                       </strong>
@@ -1586,11 +1798,11 @@ export default function SimpleProjectDashboard({
               {/* Header and Controls */}
               <div className="flex flex-col md:flex-row md:items-center justify-between pb-4 border-b border-slate-100 gap-3">
                 <div>
-                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
                     <Cpu className="w-5 h-5 text-blue-600" />
                     Dual-Bay IoT Hardware Monitor (BAY 1 &amp; BAY 2)
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  </h2>
+                  <p className="text-xs text-slate-600 mt-0.5">
                     Real-time telemetry streamed over ThingsBoard Cloud from your physical ESP32 breadboard and VS Code Wokwi node
                   </p>
                 </div>
@@ -1659,8 +1871,8 @@ export default function SimpleProjectDashboard({
               {!isLiveActive && (
                 <div className="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1">
-                    <h4 className="text-sm font-bold text-slate-900">Hardware Feed Disconnected</h4>
-                    <p className="text-xs text-slate-500">
+                    <h3 className="text-sm font-bold text-slate-900">Hardware Feed Disconnected</h3>
+                    <p className="text-xs text-slate-600">
                       All meters show <span className="font-mono font-bold">—</span> until live data arrives from your ESP32 breadboard (BAY 1) or VS Code Wokwi (BAY 2).
                     </p>
                   </div>
@@ -1737,10 +1949,10 @@ export default function SimpleProjectDashboard({
               {viewEmbedDashboard && tbConfig.dashboardUrl && (
                 <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200/90 space-y-3">
                   <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-bold text-slate-800 flex items-center gap-2">
+                    <h3 className="text-xs font-bold text-slate-800 flex items-center gap-2">
                       <ExternalLink className="w-4 h-4 text-purple-600" />
                       Embedded ThingsBoard IoT Platform
-                    </h4>
+                    </h3>
                     <a
                       href={tbConfig.dashboardUrl}
                       target="_blank"
@@ -1780,7 +1992,7 @@ export default function SimpleProjectDashboard({
               <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
-                    <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Remote Circuit Breaker Control (BAY 1)</h4>
+                    <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Remote Circuit Breaker Control (BAY 1)</h3>
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                       isAdmin ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'
                     }`}>
@@ -1840,10 +2052,10 @@ export default function SimpleProjectDashboard({
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                    <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                       <History className="w-4 h-4 text-blue-600" />
                       Database Telemetry Snapshots ({historyBay === 'BAY_2' ? 'BAY 2' : 'BAY 1'})
-                    </h4>
+                    </h3>
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
@@ -1911,10 +2123,10 @@ export default function SimpleProjectDashboard({
                 </div>
 
                 <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-4 space-y-3">
-                  <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                  <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                     <AlertTriangle className="w-4 h-4 text-amber-600" />
                     Thermal &amp; Overload Alerts ({hardwareAlerts.filter(a => !a.acknowledged).length} Active)
-                  </h4>
+                  </h3>
                   {hardwareAlerts.length === 0 ? (
                     <p className="text-xs text-emerald-700 font-medium">No thermal warnings (≥48°C), cutoffs (≥60°C), or load trips recorded.</p>
                   ) : (
@@ -1985,6 +2197,12 @@ export default function SimpleProjectDashboard({
                 });
                 setBssMessage(`Completed 2-min swap on Slot #${slot.slot_number}. Empty pack queued for recharge.`);
               } else if (slot.status === 'charged') {
+                const normalizedReg = String(bssVehicleReg || '').trim().slice(0, 20);
+                if (normalizedReg.length < 4) {
+                  setBssMessage('Please enter a valid vehicle registration (4–20 characters) before reserving a pack.');
+                  setBssBusy(false);
+                  return;
+                }
                 await apiFetch('/api/bss?action=reserve', {
                   method: 'POST',
                   body: JSON.stringify({
@@ -1992,10 +2210,10 @@ export default function SimpleProjectDashboard({
                     cityId: currentCityId,
                     slotNumber: slot.slot_number,
                     driverName: currentUser?.name || 'Fleet Driver',
-                    vehicleReg: bssVehicleReg
+                    vehicleReg: normalizedReg
                   })
                 });
-                setBssMessage(`Reserved Slot #${slot.slot_number} for ${bssVehicleReg} (valid 15 mins). Click again to complete swap!`);
+                setBssMessage(`Reserved Slot #${slot.slot_number} for ${normalizedReg} (valid 15 mins). Click again to complete swap!`);
               } else {
                 setBssMessage(`Slot #${slot.slot_number} is currently ${slot.status} (${slot.pack_soc_pct}% SoC).`);
               }
@@ -2038,19 +2256,19 @@ export default function SimpleProjectDashboard({
             <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-sm space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-3">
                 <div>
-                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
                     <RefreshCw className="w-5 h-5 text-blue-600" />
                     Battery Swapping Station (BSS) — {cityData.name} Live Rack
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  </h2>
+                  <p className="text-xs text-slate-600 mt-0.5">
                     Click any green charged slot to reserve a battery pack (15 min lock) or complete a 2-minute swap in PostgreSQL.
                   </p>
                 </div>
 
                 <div className="flex items-center gap-3">
                   <div className="text-right">
-                    <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Swap Probability</span>
-                    <span className="text-lg font-mono font-bold text-emerald-600">{summary.swapProbability}% ({summary.availabilityLabel})</span>
+                    <span className="text-[10px] uppercase font-bold text-slate-600 block tracking-wider">Swap Probability</span>
+                    <span className="text-lg font-mono font-bold text-emerald-700">{summary.swapProbability}% ({summary.availabilityLabel})</span>
                   </div>
                 </div>
               </div>
@@ -2058,12 +2276,15 @@ export default function SimpleProjectDashboard({
               {/* Fleet Reservation Toolbar */}
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  <label className="text-xs font-bold text-slate-700">Vehicle Reg:</label>
+                  <label htmlFor="bss-vehicle-reg" className="text-xs font-bold text-slate-700">Vehicle Reg:</label>
                   <input
+                    id="bss-vehicle-reg"
                     type="text"
+                    maxLength={20}
+                    placeholder="e.g. KA-01-EV-2026"
                     value={bssVehicleReg}
                     onChange={(e) => setBssVehicleReg(e.target.value)}
-                    className="px-2.5 py-1 text-xs font-mono border border-slate-300 rounded-lg bg-white text-slate-800"
+                    className="min-h-[44px] px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white text-slate-800"
                   />
                 </div>
                 <div className="flex items-center gap-2">
@@ -2071,16 +2292,17 @@ export default function SimpleProjectDashboard({
                     type="button"
                     disabled={bssBusy}
                     onClick={handleRechargeTick}
-                    className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-bold"
+                    className="min-h-[44px] px-3.5 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-xs font-bold"
                   >
                     ⚡ Advance Recharge Cycle
                   </button>
                   <button
                     type="button"
+                    disabled={bssBusy || isRefreshingBss}
                     onClick={() => loadBssState(currentCityId)}
-                    className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold"
+                    className="min-h-[44px] px-3.5 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-50 text-slate-800 text-xs font-bold"
                   >
-                    Refresh Rack
+                    {isRefreshingBss ? 'Refreshing...' : 'Refresh Rack'}
                   </button>
                 </div>
               </div>
@@ -2149,7 +2371,7 @@ export default function SimpleProjectDashboard({
 
               {reservations.length > 0 && (
                 <div className="bg-slate-50/80 p-4 rounded-2xl border border-slate-200/80 space-y-2">
-                  <h4 className="text-xs font-bold text-slate-700">Recent Database Swap Reservations</h4>
+                  <h3 className="text-xs font-bold text-slate-700">Recent Database Swap Reservations</h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                     {reservations.slice(0, 6).map(r => (
                       <div key={r.id} className="bg-white border border-slate-200 rounded-xl p-2.5 text-xs flex items-center justify-between">
@@ -2187,7 +2409,7 @@ export default function SimpleProjectDashboard({
                         }`}
                         style={{ height: `${item.busyPct}%` }}
                       />
-                      <span className="text-[9px] text-slate-400 rotate-45 origin-left pt-1 font-mono">
+                      <span className="text-[9px] text-slate-600 rotate-45 origin-left pt-1 font-mono">
                         {item.hour.split(':')[0]}h
                       </span>
                     </div>
@@ -2267,11 +2489,11 @@ export default function SimpleProjectDashboard({
                       BAY 2 (Wokwi): {b2Live ? tbBay2Metrics.bayStatus : 'Waiting'}
                     </span>
                   </div>
-                  <h3 className="text-base font-bold text-slate-900 mt-1.5 flex items-center gap-2">
+                  <h2 className="text-base font-bold text-slate-900 mt-1.5 flex items-center gap-2">
                     <Zap className="w-5 h-5 text-blue-600" />
                     Live Multi-Bay Edge AI Comparison — Physical BAY 1 vs Wokwi BAY 2 ({stationMaxW} W Cap)
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  </h2>
+                  <p className="text-xs text-slate-600 mt-0.5">
                     Compares live ESP32 breadboard telemetry (BAY 1) against your VS Code Wokwi simulator (BAY 2) — zero simulated Bay 2 data.
                   </p>
                 </div>
@@ -2342,6 +2564,7 @@ export default function SimpleProjectDashboard({
                     </div>
                     <input
                       type="range" min="10" max="95" step="5"
+                      aria-label="Bay 1 EV Battery SoC percentage"
                       value={dualBay1Soc}
                       onChange={(e) => setDualBay1Soc(+e.target.value)}
                       className="w-full accent-blue-600 cursor-pointer"
@@ -2350,25 +2573,25 @@ export default function SimpleProjectDashboard({
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-center">
                     <div className="bg-white rounded-xl p-2 border border-slate-200">
-                      <span className="text-[10px] text-slate-400 block">Live V / A</span>
+                      <span className="text-[10px] text-slate-600 block">Live V / A</span>
                       <strong className="text-xs font-mono text-slate-900">
                         {b1Live ? `${tbLiveMetrics.voltage}V / ${tbLiveMetrics.current ?? 0}A` : '—'}
                       </strong>
                     </div>
                     <div className="bg-white rounded-xl p-2 border border-slate-200">
-                      <span className="text-[10px] text-slate-400 block">Live Power</span>
+                      <span className="text-[10px] text-slate-600 block">Live Power</span>
                       <strong className="text-xs font-mono text-blue-700">
                         {b1PowerW !== null ? `${b1PowerW} W` : '—'}
                       </strong>
                     </div>
                     <div className="bg-white rounded-xl p-2 border border-slate-200">
-                      <span className="text-[10px] text-slate-400 block">Temp • Cost</span>
-                      <strong className="text-xs font-mono text-amber-700">
+                      <span className="text-[10px] text-slate-600 block">Temp • Cost</span>
+                      <strong className="text-xs font-mono text-amber-800">
                         {b1Live ? `${tbLiveMetrics.temperature ?? '—'}°C • ₹${(tbLiveMetrics.sessionCostINR ?? 0).toFixed(2)}` : '—'}
                       </strong>
                     </div>
                     <div className="bg-white rounded-xl p-2 border border-slate-200">
-                      <span className="text-[10px] text-slate-400 block">Edge AI / Wh</span>
+                      <span className="text-[10px] text-slate-600 block">Edge AI / Wh</span>
                       <strong className="text-xs font-mono text-purple-700">
                         {b1Live ? `${Math.round((tbLiveMetrics.predictedArrivalProb ?? 0) * 100)}% • ${tbLiveMetrics.energyWh ?? 0}Wh` : '—'}
                       </strong>
@@ -2400,6 +2623,7 @@ export default function SimpleProjectDashboard({
                     </div>
                     <input
                       type="range" min="10" max="95" step="5"
+                      aria-label="Bay 2 EV Battery SoC percentage"
                       value={dualBay2Soc}
                       onChange={(e) => setDualBay2Soc(+e.target.value)}
                       className="w-full accent-indigo-600 cursor-pointer"
@@ -2408,25 +2632,25 @@ export default function SimpleProjectDashboard({
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-center">
                     <div className="bg-white rounded-xl p-2 border border-slate-200">
-                      <span className="text-[10px] text-slate-400 block">Wokwi V / A</span>
+                      <span className="text-[10px] text-slate-600 block">Wokwi V / A</span>
                       <strong className="text-xs font-mono text-slate-900">
                         {b2Live ? `${tbBay2Metrics.voltage}V / ${tbBay2Metrics.current ?? 0}A` : '—'}
                       </strong>
                     </div>
                     <div className="bg-white rounded-xl p-2 border border-slate-200">
-                      <span className="text-[10px] text-slate-400 block">Wokwi Power</span>
+                      <span className="text-[10px] text-slate-600 block">Wokwi Power</span>
                       <strong className="text-xs font-mono text-indigo-700">
                         {b2PowerW !== null ? `${b2PowerW} W` : '—'}
                       </strong>
                     </div>
                     <div className="bg-white rounded-xl p-2 border border-slate-200">
-                      <span className="text-[10px] text-slate-400 block">Temp • Cost</span>
-                      <strong className="text-xs font-mono text-amber-700">
+                      <span className="text-[10px] text-slate-600 block">Temp • Cost</span>
+                      <strong className="text-xs font-mono text-amber-800">
                         {b2Live ? `${tbBay2Metrics.temperature ?? '—'}°C • ₹${(tbBay2Metrics.sessionCostINR ?? 0).toFixed(2)}` : '—'}
                       </strong>
                     </div>
                     <div className="bg-white rounded-xl p-2 border border-slate-200">
-                      <span className="text-[10px] text-slate-400 block">Edge AI / Wh</span>
+                      <span className="text-[10px] text-slate-600 block">Edge AI / Wh</span>
                       <strong className="text-xs font-mono text-purple-700">
                         {b2Live ? `${Math.round((tbBay2Metrics.predictedArrivalProb ?? 0) * 100)}% • ${tbBay2Metrics.energyWh ?? 0}Wh` : '—'}
                       </strong>
@@ -2467,27 +2691,29 @@ export default function SimpleProjectDashboard({
             <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-sm space-y-5">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                 <div>
-                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
                     <BarChart3 className="w-5 h-5 text-blue-600" />
-                    City Infrastructure Impact & Project Report
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                    City Infrastructure Impact &amp; Project Report
+                  </h2>
+                  <p className="text-xs text-slate-600 mt-0.5">
                     Modeled network expansion results for {cityData.name} under {optimizationResult.objectiveName} objective
                   </p>
                 </div>
 
                 <div className="flex items-center gap-2">
                   <button
+                    type="button"
                     onClick={() => downloadScenarioCSV(optimizationResult, cityData)}
-                    className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl border border-slate-300/80 transition-colors shadow-sm"
+                    className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl border border-slate-300/80 transition-colors shadow-sm"
                   >
                     <Download className="w-4 h-4" />
                     <span>Download CSV</span>
                   </button>
 
                   <button
+                    type="button"
                     onClick={() => printScenarioReport(optimizationResult, cityData)}
-                    className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-xl shadow-sm transition-colors"
+                    className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm transition-colors"
                   >
                     <Printer className="w-4 h-4" />
                     <span>Print PDF Report</span>
@@ -2554,13 +2780,15 @@ export default function SimpleProjectDashboard({
                   <Radio className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">ThingsBoard IoT Configuration</h3>
-                  <p className="text-xs text-slate-500">Connect your physical hardware project telemetry</p>
+                  <h2 className="text-base font-bold text-slate-900">ThingsBoard IoT Configuration</h2>
+                  <p className="text-xs text-slate-600">Connect your physical hardware project telemetry</p>
                 </div>
               </div>
               <button
+                type="button"
+                aria-label="Close ThingsBoard configuration"
                 onClick={() => setIsTbModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2827,11 +3055,12 @@ export default function SimpleProjectDashboard({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="text-base font-bold text-slate-900">Save &amp; Share Planning Scenario</h3>
+              <h2 className="text-base font-bold text-slate-900">Save &amp; Share Planning Scenario</h2>
               <button
                 type="button"
+                aria-label="Close save scenario dialog"
                 onClick={() => setIsSaveModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2912,13 +3141,19 @@ export default function SimpleProjectDashboard({
 
       </main>
 
-      <AIAssistantDrawer
-        isOpen={isAIOpen}
-        onClose={() => setIsAIOpen(false)}
-        selectedCandidate={selectedCandidate}
-        optimizationResult={optimizationResult}
-        cityData={cityData}
-      />
+      <SiteFooter dark={isDarkMode} onNavigateHome={handleReturnHome} />
+
+      <Suspense fallback={null}>
+        {isAIOpen && (
+          <AIAssistantDrawer
+            isOpen={isAIOpen}
+            onClose={() => setIsAIOpen(false)}
+            selectedCandidate={selectedCandidate}
+            optimizationResult={optimizationResult}
+            cityData={cityData}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }
