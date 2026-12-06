@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Shield, FileText, Mail, X, Zap, ExternalLink } from 'lucide-react';
+import { Shield, FileText, Mail, X, ExternalLink } from 'lucide-react';
+import VoltGridLogo from './VoltGridLogo.jsx';
 
 const LEGAL_TOPICS = {
   privacy: {
@@ -48,9 +49,7 @@ export default function SiteFooter({ dark = false, onNavigateHome }) {
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 text-center sm:text-left">
-            <span className="w-7 h-7 rounded-lg bg-blue-600 text-white inline-flex items-center justify-center shrink-0">
-              <Zap className="w-4 h-4" />
-            </span>
+            <VoltGridLogo className="w-7 h-7 shrink-0" />
             <div>
               <strong className={dark ? 'text-slate-100' : 'text-slate-900'}>VoltGrid AI</strong>
               <span className="mx-1.5" aria-hidden="true">•</span>

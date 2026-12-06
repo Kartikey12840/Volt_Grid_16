@@ -162,7 +162,8 @@ export default function LandingPage({ onStartPlanning, onExploreDemo }) {
             {/* Floating Quick Stats on Map */}
             <div className="absolute top-4 left-4 z-[400] bg-[#111827]/95 border border-slate-700 rounded-lg p-2.5 shadow-md text-xs space-y-1">
               <div className="flex items-center gap-2 text-blue-400 font-semibold">
-                <span>⚡ {cityData.existingStations?.length || 0} Operational Stations Mapped</span>
+                <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block" aria-hidden="true" />
+                <span>{cityData.existingStations?.length || 0} Operational Stations Mapped</span>
               </div>
               <div className="text-[11px] text-slate-400">
                 <span>{cityData.candidateSites?.length || 0} Expansion Sites Evaluated</span>

@@ -104,7 +104,7 @@ export function printScenarioReport(optimizationResult, cityData) {
       <body>
         <div class="header">
           <div>
-            <div class="title">⚡ VoltGrid AI — Deployment Plan</div>
+            <div class="title">VoltGrid AI — Deployment Plan</div>
             <div class="subtitle">Generated for City of <strong>${safeCity}</strong> • Objective: <strong>${safeObjName}</strong></div>
           </div>
           <div>

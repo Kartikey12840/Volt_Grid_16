@@ -376,7 +376,7 @@ export default function StationHardwareSimulator({
 
                         <div className="flex items-center gap-3">
                           <span className="text-xs font-mono font-extrabold text-cyan-300">
-                            ⚡ {car.allocatedKw} kW ({car.currentAmps} A)
+                            {car.allocatedKw} kW ({car.currentAmps} A)
                           </span>
                           <span className="text-[10px] text-slate-400 hidden sm:inline">
                             ~{car.estimatedMinutesRemaining} min left
@@ -605,8 +605,8 @@ export default function StationHardwareSimulator({
                 {/* 3 Status Categories */}
                 <div className="grid grid-cols-3 gap-2.5 text-center">
                   <div className="bg-emerald-950/40 p-3 rounded-xl border border-emerald-800/60">
-                    <span className="text-[10px] text-emerald-400 uppercase font-bold block mb-1">
-                      🟢 Fully Charged (≥90%)
+                    <span className="text-[10px] text-emerald-400 uppercase font-bold inline-flex items-center justify-center gap-1.5 mb-1">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block" aria-hidden="true" /> Fully Charged (≥90%)
                     </span>
                     <strong className="text-2xl font-mono text-emerald-300">
                       {batteryStock.charged}
@@ -615,8 +615,8 @@ export default function StationHardwareSimulator({
                   </div>
 
                   <div className="bg-amber-950/40 p-3 rounded-xl border border-amber-800/60">
-                    <span className="text-[10px] text-amber-400 uppercase font-bold block mb-1">
-                      🟡 Charging (20–89%)
+                    <span className="text-[10px] text-amber-400 uppercase font-bold inline-flex items-center justify-center gap-1.5 mb-1">
+                      <span className="w-2 h-2 rounded-full bg-amber-400 inline-block" aria-hidden="true" /> Charging (20–89%)
                     </span>
                     <strong className="text-2xl font-mono text-amber-300">
                       {batteryStock.charging}
@@ -625,8 +625,8 @@ export default function StationHardwareSimulator({
                   </div>
 
                   <div className="bg-rose-950/40 p-3 rounded-xl border border-rose-800/60">
-                    <span className="text-[10px] text-rose-400 uppercase font-bold block mb-1">
-                      🔴 Discharged (&lt;20%)
+                    <span className="text-[10px] text-rose-400 uppercase font-bold inline-flex items-center justify-center gap-1.5 mb-1">
+                      <span className="w-2 h-2 rounded-full bg-rose-400 inline-block" aria-hidden="true" /> Discharged (&lt;20%)
                     </span>
                     <strong className="text-2xl font-mono text-rose-300">
                       {batteryStock.discharged}

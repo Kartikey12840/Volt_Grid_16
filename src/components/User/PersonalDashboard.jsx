@@ -60,7 +60,7 @@ export default function PersonalDashboard({
         <div className="flex items-center gap-4">
           <div className="w-16 h-16 rounded-2xl bg-slate-800 border border-slate-700 p-0.5 flex-shrink-0">
             <div className="w-full h-full bg-dark-950 rounded-[14px] flex items-center justify-center text-2xl font-bold">
-              {currentUser?.avatar || '🧭'}
+              <User className="w-7 h-7 text-blue-400" aria-hidden="true" />
             </div>
           </div>
           <div>

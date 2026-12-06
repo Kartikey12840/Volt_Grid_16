@@ -13,11 +13,12 @@ import {
   ChevronDown,
   LayoutDashboard,
   Cpu,
-  FileText
+  FileText,
+  ArrowLeft
 } from 'lucide-react';
 import { CITIES_LIST } from '../../data/cities.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import Badge from './Badge.jsx';
+import VoltGridLogo from './VoltGridLogo.jsx';
 
 export default function Navbar({
   activeView,
@@ -42,19 +43,26 @@ export default function Navbar({
         <button
           type="button"
           onClick={() => setActiveView('simple')}
-          aria-label="VoltGrid AI home dashboard"
+          aria-label="Return to VoltGrid AI main dashboard"
           className="min-h-[44px] flex items-center gap-2 text-left group pr-1"
         >
-          <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold transition-colors">
-            <Zap className="w-4 h-4 fill-white" />
-          </div>
+          <VoltGridLogo className="w-8 h-8 shrink-0" />
           <div>
             <div className="flex items-center gap-1.5">
-              <span className="font-bold text-sm tracking-tight text-white">Smart EV</span>
-              <span className="text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700 px-1.5 py-0.2 rounded hidden sm:inline">Portal</span>
+              <span className="font-bold text-sm tracking-tight text-white">VoltGrid AI</span>
+              <span className="text-[10px] font-medium bg-slate-800 text-slate-300 border border-slate-700 px-1.5 py-0.5 rounded hidden sm:inline">Scenarios</span>
             </div>
-            <p className="text-[11px] text-slate-400 -mt-0.5 hidden 2xl:block">Charging Placement & Grid Management</p>
+            <p className="text-[11px] text-slate-300 -mt-0.5 hidden 2xl:block">Charging Placement &amp; Grid Management</p>
           </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveView('simple')}
+          className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition-colors"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Main View</span>
         </button>
 
         <div className="h-6 w-px bg-slate-800 hidden md:block" />
@@ -208,7 +216,7 @@ export default function Navbar({
               className="flex items-center gap-2 p-1.5 rounded-lg bg-[#162032] hover:bg-slate-800 border border-slate-700 transition-colors text-left"
             >
               <div className="w-7 h-7 rounded-md bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-xs text-slate-300">
-                {currentUser?.avatar || '👤'}
+                <User className="w-3.5 h-3.5 text-slate-300" aria-hidden="true" />
               </div>
               <div className="hidden md:block">
                 <span className="text-xs font-semibold text-slate-200 block truncate max-w-[100px] leading-tight">

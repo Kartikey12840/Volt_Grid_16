@@ -13,7 +13,8 @@ import {
   Clock,
   Search,
   UserPlus,
-  RefreshCw
+  RefreshCw,
+  User
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import Badge from '../Common/Badge.jsx';
@@ -201,7 +202,7 @@ export default function AdminDashboard({ onOpenPlanning }) {
                   <td className="p-3">
                     <div className="flex items-center gap-2.5">
                       <div className="w-8 h-8 rounded-xl bg-dark-800 border border-slate-700 flex items-center justify-center font-bold text-sm">
-                        {u.avatar || '👤'}
+                        <User className="w-4 h-4 text-slate-300" aria-hidden="true" />
                       </div>
                       <div>
                         <strong className="text-slate-100 font-bold block">{u.name}</strong>

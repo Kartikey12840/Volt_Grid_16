@@ -254,7 +254,7 @@ export default function MapEngine({
 
           circle.bindTooltip(`
             <div class="font-sans text-xs">
-              <strong class="text-amber-300">⚠️ High-Demand Coverage Gap</strong><br/>
+              <strong class="text-amber-300">High-Demand Coverage Gap</strong><br/>
               <span class="text-slate-300">${zone.name}</span><br/>
               <span class="text-slate-400">No public fast charger within 3.5km</span>
             </div>
@@ -279,7 +279,7 @@ export default function MapEngine({
             <div class="flex items-center justify-center w-7 h-7 rounded-full ${
               isSelected ? 'bg-blue-600 text-white ring-2 ring-blue-300 shadow-md' : 'bg-[#162032] border border-blue-400 text-blue-400 shadow-sm'
             }">
-              <span class="text-xs font-bold">⚡</span>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2L4.5 13.5H11L9.5 22L19.5 10.5H13L13 2Z"/></svg>
             </div>
           </div>
         `;
@@ -322,7 +322,7 @@ export default function MapEngine({
               ${escapeHtml(stn.charger_type)}
             </div>
             <a href="${escapeHtml(gmapsLink)}" target="_blank" rel="noreferrer" class="mt-2.5 flex items-center justify-center gap-1.5 w-full py-1.5 px-2 bg-slate-800 hover:bg-slate-700 text-cyan-300 rounded-lg font-medium text-[11px] transition-colors border border-cyan-800/60">
-              <span>🗺️ Open in Google Maps ↗</span>
+              <span>Open in Google Maps ↗</span>
             </a>
           </div>
         `);
@@ -337,7 +337,7 @@ export default function MapEngine({
       cityData.gridSubstations.forEach(sub => {
         const iconHtml = `
           <div class="flex items-center justify-center w-6 h-6 rounded bg-purple-950 border border-purple-400 text-purple-200 shadow text-[10px] font-bold">
-            ⚙️
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3"/></svg>
           </div>
         `;
         const icon = L.divIcon({

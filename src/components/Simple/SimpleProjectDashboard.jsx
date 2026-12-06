@@ -39,7 +39,11 @@ import {
   History,
   Menu,
   Sun,
-  Moon
+  Moon,
+  Map,
+  List,
+  Gauge,
+  User
 } from 'lucide-react';
 import { CITIES_LIST, getCityData } from '../../data/cities.js';
 import { runOptimization } from '../../utils/optimizer.js';
@@ -51,6 +55,7 @@ import { escapeHtml } from '../../utils/sanitize.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { apiFetch } from '../../services/apiClient.js';
 import SiteFooter from '../Common/SiteFooter.jsx';
+import VoltGridLogo from '../Common/VoltGridLogo.jsx';
 
 const AIAssistantDrawer = lazy(() => import('../AI/AIAssistantDrawer.jsx'));
 import {
@@ -534,7 +539,7 @@ export default function SimpleProjectDashboard({
         });
         poly.bindPopup(`
           <div style="font-family: sans-serif; font-size: 12px; color: #1e293b; min-width: 190px;">
-            <strong style="color: ${uncovered ? '#c2410c' : '#047857'};">${uncovered ? '⚠️ Underserved Demand Zone' : '✓ Covered Zone'}</strong><br/>
+            <strong style="color: ${uncovered ? '#c2410c' : '#047857'};">${uncovered ? 'Underserved Demand Zone' : 'Covered Zone'}</strong><br/>
             <strong>${escapeHtml(zone.name)}</strong><br/>
             <span>Demand Index: <strong>${escapeHtml(zone.demand_index)}/100</strong> • EV Density: ${escapeHtml(zone.ev_density_index)}/100</span><br/>
             <span style="color: #64748b;">Pop Density: ${escapeHtml(zone.population_density?.toLocaleString())}/km²</span>
@@ -551,8 +556,8 @@ export default function SimpleProjectDashboard({
       const isSelected = selectedStationId === stn.id;
       const ports = stn.ports || stn.fast_plugs || 4;
       const iconHtml = `
-        <div style="background-color: ${isSelected ? '#047857' : '#059669'}; color: white; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 13px; border: ${isSelected ? '3px solid #fbbf24' : '2px solid white'}; box-shadow: 0 2px 6px rgba(0,0,0,0.3);">
-          ⚡
+        <div style="background-color: ${isSelected ? '#047857' : '#059669'}; color: white; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: ${isSelected ? '3px solid #fbbf24' : '2px solid white'}; box-shadow: 0 2px 6px rgba(0,0,0,0.3);">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2L4.5 13.5H11L9.5 22L19.5 10.5H13L13 2Z"/></svg>
         </div>
       `;
       const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [28, 28], iconAnchor: [14, 14] });
@@ -641,39 +646,32 @@ export default function SimpleProjectDashboard({
   }, [cityData, optimizationResult, selectedCandidate, selectedStationId, mapReady, showDemandZones, showCoverageCircles]);
 
   const navTabs = [
-    { id: 'map', label: '📍 Interactive Map & Placement', desc: 'Google Map & Station Budget' },
-    { id: 'directory', label: '📋 All Locations Directory', desc: '8 Candidates & 12 Existing' },
-    { id: 'hardware', label: '⚙️ IoT Hardware Telemetry', desc: 'Sensor & Emergency Cutoff' },
-    { id: 'swap', label: '🔄 Battery Swapping (BSS)', desc: 'Inventory & Probability' },
-    { id: 'balancer', label: '🚗 Dynamic Power Balancer', desc: 'Multi-Car Smart Sharing' },
-    { id: 'analytics', label: '📊 Coverage & Reports', desc: 'Demographics & CSV' },
+    { id: 'map', icon: Map, label: 'Interactive Map & Placement', desc: 'Google Map & Station Budget' },
+    { id: 'directory', icon: List, label: 'All Locations Directory', desc: '8 Candidates & 12 Existing' },
+    { id: 'hardware', icon: Cpu, label: 'IoT Hardware Telemetry', desc: 'Sensor & Emergency Cutoff' },
+    { id: 'swap', icon: BatteryCharging, label: 'Battery Swapping (BSS)', desc: 'Inventory & Probability' },
+    { id: 'balancer', icon: Gauge, label: 'Dynamic Power Balancer', desc: 'Multi-Car Smart Sharing' },
+    { id: 'analytics', icon: BarChart3, label: 'Coverage & Reports', desc: 'Demographics & CSV' },
   ];
 
   return (
     <div className={`min-h-screen font-sans flex flex-col antialiased ${isDarkMode ? 'voltgrid-dark bg-slate-950 text-slate-100' : 'bg-[#f8fafc] text-slate-800'}`}>
       {/* 1. CLEAN TOP HEADER */}
-      <header className="bg-white/95 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+      <header className="bg-white/95 backdrop-blur-md border-b border-slate-200/90 sticky top-0 z-30 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={handleReturnHome}
             aria-label="Return to VoltGrid AI home map"
-            className="min-h-[44px] flex items-center gap-3 text-left rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600 pr-2"
+            className="min-h-[44px] flex items-center gap-3 text-left rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 pr-2"
           >
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white font-bold text-lg shadow-sm shrink-0">
-              ⚡
-            </div>
+            <VoltGridLogo className="w-9 h-9 shrink-0" />
             <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
-                  VoltGrid AI
-                </h1>
-                <span className="hidden sm:inline text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200/80">
-                  Edge AI · IoT · Smart Grid
-                </span>
-              </div>
-              <p className="hidden sm:block text-xs text-slate-600 font-medium">
-                Geo-Sited EV Infrastructure &amp; Edge-AI Smart Grid Control
+              <h1 className="text-lg font-bold text-slate-900 tracking-tight leading-tight">
+                VoltGrid AI
+              </h1>
+              <p className="hidden sm:block text-[11px] text-slate-600 font-medium">
+                Geo-Sited EV Infrastructure &amp; Smart Grid Control
               </p>
             </div>
           </button>
@@ -756,8 +754,9 @@ export default function SimpleProjectDashboard({
 
             {isAuthenticated ? (
               <div className="flex items-center gap-1.5 pl-1">
-                <span className="min-h-[44px] flex items-center text-xs font-bold text-slate-800 bg-slate-100 px-3 py-2 rounded-lg border border-slate-200">
-                  {currentUser?.avatar || '🧭'} {currentUser?.name?.split(' ')[0]}
+                <span className="min-h-[44px] inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 bg-slate-100 px-3 py-2 rounded-lg border border-slate-200">
+                  <User className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
+                  <span>{currentUser?.name?.split(' ')[0]}</span>
                 </span>
                 <button
                   type="button"
@@ -806,22 +805,26 @@ export default function SimpleProjectDashboard({
         </div>
 
         {/* Desktop Navigation Tabs Bar */}
-        <nav aria-label="Primary dashboard sections" className="hidden md:block bg-slate-100/80 border-t border-slate-200/80 px-4 sm:px-6 overflow-x-auto">
-          <div className="max-w-7xl mx-auto flex flex-wrap items-center gap-1.5 py-2">
-            {navTabs.map(tab => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => updateDashboardTab(tab.id)}
-                className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs whitespace-nowrap transition-all flex items-center gap-1.5 ${
-                  activeTab === tab.id
-                    ? 'bg-white text-blue-700 shadow-sm border border-slate-300 font-bold'
-                    : 'text-slate-700 hover:text-slate-900 hover:bg-white/70 font-semibold'
-                }`}
-              >
-                <span>{tab.label}</span>
-              </button>
-            ))}
+        <nav aria-label="Primary dashboard sections" className="hidden md:block bg-slate-50/90 border-t border-slate-200/80 px-4 sm:px-6 overflow-x-auto">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center gap-1 py-1.5">
+            {navTabs.map(tab => {
+              const TabIcon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => updateDashboardTab(tab.id)}
+                  className={`min-h-[44px] px-3 py-2 rounded-lg text-xs whitespace-nowrap transition-all flex items-center gap-2 ${
+                    activeTab === tab.id
+                      ? 'bg-white text-slate-900 shadow-xs border border-slate-200 font-semibold'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/70 font-medium border border-transparent'
+                  }`}
+                >
+                  <TabIcon className={`w-3.5 h-3.5 shrink-0 ${activeTab === tab.id ? 'text-blue-600' : 'text-slate-500'}`} aria-hidden="true" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
         </nav>
 
@@ -849,20 +852,24 @@ export default function SimpleProjectDashboard({
             </div>
 
             <div className="grid grid-cols-1 gap-1.5">
-              {navTabs.map(tab => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => updateDashboardTab(tab.id)}
-                  className={`min-h-[44px] w-full text-left px-3.5 py-2.5 rounded-xl text-xs flex items-center justify-between border ${
-                    activeTab === tab.id
-                      ? 'bg-blue-50 text-blue-800 border-blue-300 font-bold'
-                      : 'bg-slate-50 text-slate-700 border-slate-200 font-semibold'
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                </button>
-              ))}
+              {navTabs.map(tab => {
+                const TabIcon = tab.icon;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => updateDashboardTab(tab.id)}
+                    className={`min-h-[44px] w-full text-left px-3.5 py-2.5 rounded-lg text-xs flex items-center gap-2.5 border ${
+                      activeTab === tab.id
+                        ? 'bg-blue-50 text-blue-800 border-blue-300 font-bold'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 font-semibold'
+                    }`}
+                  >
+                    <TabIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
             <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200">
@@ -974,7 +981,7 @@ export default function SimpleProjectDashboard({
           return (
           <div className="space-y-4">
             {/* Geospatial Optimization Header & Budget Bar */}
-            <div className="bg-gradient-to-r from-blue-50/90 via-sky-50/50 to-slate-50 border border-blue-200/80 rounded-2xl p-4 shadow-sm space-y-3">
+            <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div className="flex items-start gap-3">
                   <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center flex-shrink-0 shadow-sm">
@@ -2326,14 +2333,15 @@ export default function SimpleProjectDashboard({
                   />
                 </div>
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={bssBusy}
-                    onClick={handleRechargeTick}
-                    className="min-h-[44px] px-3.5 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-xs font-bold"
-                  >
-                    ⚡ Advance Recharge Cycle
-                  </button>
+                    <button
+                      type="button"
+                      disabled={bssBusy}
+                      onClick={handleRechargeTick}
+                      className="min-h-[44px] px-3.5 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <Zap className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Advance Recharge Cycle</span>
+                    </button>
                   <button
                     type="button"
                     disabled={bssBusy || isRefreshingBss}
@@ -2551,27 +2559,38 @@ export default function SimpleProjectDashboard({
                     </button>
                   )}
                   <button
+                    type="button"
                     disabled={isSyncingDualBay}
                     onClick={() => syncDualBaySoCToBothNodes(50, 90)}
-                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-sm transition-all"
+                    className="min-h-[44px] px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg shadow-xs transition-all inline-flex items-center gap-1.5"
                   >
-                    ⚡ Bay1 50% vs Bay2 90%
+                    <Zap className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Bay 1 (50%) vs Bay 2 (90%)</span>
                   </button>
                   <button
+                    type="button"
                     disabled={isSyncingDualBay}
                     onClick={() => syncDualBaySoCToBothNodes(90, 50)}
-                    className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow-sm transition-all"
+                    className="min-h-[44px] px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg shadow-xs transition-all inline-flex items-center gap-1.5"
                   >
-                    🔄 Swap: Bay1 90% vs Bay2 50%
+                    <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Swap: Bay 1 (90%) vs Bay 2 (50%)</span>
                   </button>
                 </div>
               </div>
 
               {(dualBaySyncNote || isLiveActive) && (
-                <div className="text-xs font-medium text-blue-800 bg-blue-50 border border-blue-200 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-medium text-blue-900 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2">
                   <span>{dualBaySyncNote || 'Live ThingsBoard telemetry bridge active — Bay 1 and Bay 2 exchange real Wattages every ~2.5s.'}</span>
-                  <span className="font-mono text-[11px] font-bold">
-                    Real Station Total: {Math.round(combinedW)} W / {stationMaxW} W {combinedW > stationMaxW ? '⚠️ OVER CAP' : '✓ SAFE'}
+                  <span className="font-mono text-[11px] font-bold inline-flex items-center gap-1">
+                    Real Station Total: {Math.round(combinedW)} W / {stationMaxW} W{' '}
+                    {combinedW > stationMaxW ? (
+                      <span className="text-rose-700 inline-flex items-center gap-1">
+                        <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" /> OVER CAP
+                      </span>
+                    ) : (
+                      <span className="text-emerald-700">• SAFE</span>
+                    )}
                   </span>
                 </div>
               )}
@@ -2698,10 +2717,11 @@ export default function SimpleProjectDashboard({
               </div>
 
               {/* Action Row + Time-Saver Summary */}
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-gradient-to-r from-emerald-50/80 to-blue-50/80 border border-emerald-200/80 rounded-2xl p-4">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl p-4">
                 <div className="text-xs text-slate-700 space-y-1">
-                  <strong className="text-slate-900 block">
-                    ⏱️ Edge AI Arbitration: {b1Live && tbLiveMetrics.stationPriorityReason ? tbLiveMetrics.stationPriorityReason : (!isLiveActive ? 'Connect Live Bays to compare real BAY 1 + BAY 2 station loads' : (s1 >= s2 ? `Bay 1 (${dualBay1Soc}%) holds priority over Bay 2 (${dualBay2Soc}%) when total > ${stationMaxW} W` : `Bay 2 (${dualBay2Soc}%) holds priority over Bay 1 (${dualBay1Soc}%) when total > ${stationMaxW} W`))}
+                  <strong className="text-slate-900 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-blue-600 shrink-0" aria-hidden="true" />
+                    <span>Edge AI Arbitration: {b1Live && tbLiveMetrics.stationPriorityReason ? tbLiveMetrics.stationPriorityReason : (!isLiveActive ? 'Connect Live Bays to compare real BAY 1 + BAY 2 station loads' : (s1 >= s2 ? `Bay 1 (${dualBay1Soc}%) holds priority over Bay 2 (${dualBay2Soc}%) when total > ${stationMaxW} W` : `Bay 2 (${dualBay2Soc}%) holds priority over Bay 1 (${dualBay1Soc}%) when total > ${stationMaxW} W`))}</span>
                   </strong>
                   <span>
                     CC Score: Bay 1 = {Math.round(s1)} pts vs Bay 2 = {Math.round(s2)} pts • Giving full current to &lt;80% SoC EVs avoids wasting grid capacity on batteries already tapering in CV mode.

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ShieldCheck, UserCheck, Zap, Lock, Mail, User, Building, ArrowRight, Sparkles, X, CheckCircle2 } from 'lucide-react';
+import { ShieldCheck, UserCheck, Zap, Lock, Mail, User, Building, ArrowRight, Sparkles, X, CheckCircle2, AlertTriangle, Compass } from 'lucide-react';
 import Modal from '../Common/Modal.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import Badge from '../Common/Badge.jsx';
@@ -115,7 +115,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
 
       {error && (
         <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-800/80 text-rose-300 text-xs flex items-start gap-2">
-          <span className="font-bold">⚠️</span>
+          <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{error}</span>
         </div>
       )}
@@ -139,7 +139,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
           >
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-xl bg-slate-700 border border-slate-600 flex items-center justify-center text-slate-200 font-bold">
-                🧭
+                <Compass className="w-4 h-4 text-emerald-400" aria-hidden="true" />
               </div>
               <div>
                 <div className="flex items-center gap-1.5">

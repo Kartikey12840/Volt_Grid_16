@@ -172,7 +172,7 @@ export default function PlanningDashboard({
         <div className="bg-dark-850/80 border border-slate-800 p-3 rounded-xl flex items-center justify-between">
           <div className="flex items-center gap-2">
             <div className="w-7 h-7 rounded-lg bg-cyan-950 border border-cyan-800 flex items-center justify-center text-cyan-300 font-bold text-xs">
-              ⚡
+              <Zap className="w-3.5 h-3.5" aria-hidden="true" />
             </div>
             <div>
               <span className="text-[10px] uppercase font-bold text-slate-400 block">Existing Infrastructure</span>
@@ -232,8 +232,9 @@ export default function PlanningDashboard({
           <MapPin className="w-3.5 h-3.5 text-blue-400" />
           <span className="font-bold text-xs">{cityData.name}</span>
           <span className="text-slate-500">•</span>
-          <span className="text-slate-300 font-mono text-[11px]">
-            ⚡ {counts.existing}
+          <span className="text-slate-300 font-mono text-[11px] inline-flex items-center gap-1">
+            <Zap className="w-3 h-3 text-cyan-400" aria-hidden="true" />
+            {counts.existing}
           </span>
           <span className="text-slate-500">•</span>
           <span className="text-blue-400 font-mono text-[11px]">

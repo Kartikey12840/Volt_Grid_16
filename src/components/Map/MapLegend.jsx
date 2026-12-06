@@ -1,4 +1,5 @@
 import React from 'react';
+import { Zap, Cpu } from 'lucide-react';
 
 export default function MapLegend({ layers, hasOptimization }) {
   return (
@@ -7,7 +8,9 @@ export default function MapLegend({ layers, hasOptimization }) {
       
       {layers.showExisting && (
         <div className="flex items-center gap-2">
-          <div className="w-3.5 h-3.5 rounded-full bg-blue-500 border border-blue-400 flex items-center justify-center text-[8px] text-white">⚡</div>
+          <div className="w-4 h-4 rounded-full bg-blue-500 border border-blue-400 flex items-center justify-center text-white">
+            <Zap className="w-2.5 h-2.5" aria-hidden="true" />
+          </div>
           <span>Operational Station</span>
         </div>
       )}
@@ -39,7 +42,9 @@ export default function MapLegend({ layers, hasOptimization }) {
 
       {layers.showGrid && (
         <div className="flex items-center gap-2">
-          <div className="w-3.5 h-3.5 rounded bg-purple-600 text-white flex items-center justify-center text-[8px]">⚙️</div>
+          <div className="w-4 h-4 rounded bg-purple-600 text-white flex items-center justify-center">
+            <Cpu className="w-2.5 h-2.5" aria-hidden="true" />
+          </div>
           <span>Grid Substation</span>
         </div>
       )}

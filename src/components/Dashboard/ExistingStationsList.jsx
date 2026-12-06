@@ -97,7 +97,7 @@ export default function ExistingStationsList({
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-start gap-2.5">
                     <div className="w-7 h-7 rounded-md bg-slate-800 border border-slate-700 text-blue-400 flex items-center justify-center font-bold text-xs flex-shrink-0">
-                      ⚡
+                      <Zap className="w-3.5 h-3.5" aria-hidden="true" />
                     </div>
                     <div>
                       <h4 className="text-xs font-semibold text-slate-100 group-hover:text-blue-400 transition-colors line-clamp-1">
