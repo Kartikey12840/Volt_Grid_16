@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Shield, FileText, Mail, X, Zap } from 'lucide-react';
+import { Shield, FileText, Mail, X, Zap, ExternalLink } from 'lucide-react';
 
 const LEGAL_TOPICS = {
   privacy: {
@@ -108,6 +108,17 @@ export default function SiteFooter({ dark = false, onNavigateHome }) {
             >
               Contact
             </button>
+            <a
+              href="https://github.com/Kartikey12840/Volt_Grid_16"
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`min-h-[44px] px-3 py-2 rounded-lg font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                dark ? 'text-slate-100 bg-slate-800 hover:bg-slate-700' : 'text-slate-800 bg-slate-100 hover:bg-slate-200'
+              }`}
+            >
+              <span>GitHub Repo</span>
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+            </a>
           </nav>
         </div>
       </footer>
