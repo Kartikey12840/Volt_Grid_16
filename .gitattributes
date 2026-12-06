@@ -1,0 +1,4 @@
+# Exclude presentation archives and builder scripts from GitHub Linguist language stats
+docs/** linguist-documentation
+*.pptx binary
+*.pdf binary
