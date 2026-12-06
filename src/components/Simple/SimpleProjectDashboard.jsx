@@ -2460,29 +2460,33 @@ export default function SimpleProjectDashboard({
               )}
 
               {/* Station Busyness & Peak Hours */}
-              <div className="bg-slate-50/80 p-4 rounded-2xl border border-slate-200/80 space-y-2">
-                <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+              <div className="bg-slate-50/80 p-4 rounded-2xl border border-slate-200/80 space-y-2 overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-700">
                   <span className="flex items-center gap-1.5">
-                    <Clock className="w-4 h-4 text-blue-600" />
-                    24-Hour Station Busy / Peak Times Curve
+                    <Clock className="w-4 h-4 text-blue-600 shrink-0" />
+                    <span>24-Hour Station Busy / Peak Times Curve</span>
                   </span>
                   <span className="text-blue-700 font-semibold">Peak Rush: 08:00–10:00 &amp; 17:00–20:00</span>
                 </div>
 
-                <div className="flex items-end gap-1 h-28 pt-4">
-                  {DEFAULT_HOURLY_BUSYNESS.map((item, idx) => (
-                    <div key={idx} className="flex-1 flex flex-col items-center gap-1 group relative">
-                      <div
-                        className={`w-full rounded-t-md transition-all ${
-                          item.busyPct > 80 ? 'bg-rose-500' : item.busyPct > 50 ? 'bg-amber-500' : 'bg-blue-500'
-                        }`}
-                        style={{ height: `${item.busyPct}%` }}
-                      />
-                      <span className="text-[9px] text-slate-600 rotate-45 origin-left pt-1 font-mono">
-                        {item.hour.split(':')[0]}h
-                      </span>
-                    </div>
-                  ))}
+                <div className="overflow-x-auto pb-2">
+                  <div className="flex items-end gap-0.5 sm:gap-1 h-28 pt-4 min-w-[280px]">
+                    {DEFAULT_HOURLY_BUSYNESS.map((item, idx) => (
+                      <div key={idx} className="flex-1 min-w-0 flex flex-col items-center gap-1 group relative">
+                        <div
+                          className={`w-full rounded-t-md transition-all ${
+                            item.busyPct > 80 ? 'bg-rose-500' : item.busyPct > 50 ? 'bg-amber-500' : 'bg-blue-500'
+                          }`}
+                          style={{ height: `${item.busyPct}%` }}
+                        />
+                        <span className={`text-[9px] text-slate-600 pt-1 font-mono whitespace-nowrap ${
+                          idx % 3 === 0 ? 'inline' : 'hidden sm:inline'
+                        }`}>
+                          {item.hour.split(':')[0]}h
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
