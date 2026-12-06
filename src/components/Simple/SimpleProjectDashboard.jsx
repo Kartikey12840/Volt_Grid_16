@@ -48,7 +48,6 @@ import { calculateHaversineDistance } from '../../utils/geo.js';
 import { OBJECTIVES } from '../../data/types.js';
 import { MAP_PROVIDERS } from '../../data/mapProviders.js';
 import { DEFAULT_HOURLY_BUSYNESS } from '../../data/hardwareData.js';
-import { downloadScenarioCSV, printScenarioReport } from '../../utils/export.js';
 import { escapeHtml } from '../../utils/sanitize.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { apiFetch } from '../../services/apiClient.js';
@@ -79,6 +78,18 @@ export default function SimpleProjectDashboard({
   const [activeTab, setActiveTab] = useState(initialScenario?.tab || 'map');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(false);
+  const [isOffline, setIsOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false);
+
+  useEffect(() => {
+    const handleOffline = () => setIsOffline(true);
+    const handleOnline = () => setIsOffline(false);
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, []);
 
   // 2. City & Optimization State
   const [currentCityId, setCurrentCityId] = useState(initialScenario?.cityId || 'bengaluru');
@@ -275,8 +286,11 @@ export default function SimpleProjectDashboard({
     try {
       const res = await apiFetch(`/api/bss?cityId=${encodeURIComponent(targetCityId)}`);
       if (res?.slots) setBssData(res);
-    } catch {
-      // keep existing UI state if offline
+    } catch (err) {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setIsOffline(true);
+      }
+      setBssMessage(err?.message ? `Network/BSS unavailable (${err.message}) — showing cached rack state.` : 'Unable to reach BSS API — showing cached rack state.');
     } finally {
       bssRefreshInFlightRef.current = false;
       setIsRefreshingBss(false);
@@ -527,13 +541,11 @@ export default function SimpleProjectDashboard({
       const isSelected = selectedStationId === stn.id;
       const ports = stn.ports || stn.fast_plugs || 4;
       const iconHtml = `
-        <div style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;">
-          <div style="background-color: ${isSelected ? '#047857' : '#059669'}; color: white; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 13px; border: ${isSelected ? '3px solid #fbbf24' : '2px solid white'}; box-shadow: 0 2px 6px rgba(0,0,0,0.3);">
-            ⚡
-          </div>
+        <div style="background-color: ${isSelected ? '#047857' : '#059669'}; color: white; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 13px; border: ${isSelected ? '3px solid #fbbf24' : '2px solid white'}; box-shadow: 0 2px 6px rgba(0,0,0,0.3);">
+          ⚡
         </div>
       `;
-      const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [44, 44], iconAnchor: [22, 22] });
+      const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [28, 28], iconAnchor: [14, 14] });
       const marker = L.marker([stn.lat, stn.lng], { icon, zIndexOffset: 100 });
       marker.bindPopup(`
         <div style="font-family: sans-serif; font-size: 12px; color: #1e293b; min-width: 190px;">
@@ -552,24 +564,33 @@ export default function SimpleProjectDashboard({
       markerByKeyRef.current[`stn:${stn.id}`] = marker;
     });
 
-    // 2. Candidate Sites (Blue for Selected, Gray for Unselected)
+    // 2. Candidate Sites (Blue Pins for Selected, Crisp SVG Circles for Remaining)
     cityData.candidateSites.forEach(cand => {
       const isChosen = selectedIds.includes(cand.id);
       const chosenRank = selectedIds.indexOf(cand.id) + 1;
       const scored = optimizationResult.allCandidatesScored?.find(c => c.id === cand.id) || cand;
       const isFocus = !selectedStationId && selectedCandidate?.id === cand.id;
 
-      const bgColor = isChosen ? (isFocus ? '#1d4ed8' : '#2563eb') : (isFocus ? '#334155' : '#64748b');
-      const border = isFocus ? '3px solid #fbbf24' : '2px solid white';
-      const iconHtml = `
-        <div style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;">
+      let marker;
+      if (isChosen) {
+        const bgColor = isFocus ? '#1d4ed8' : '#2563eb';
+        const border = isFocus ? '3px solid #fbbf24' : '2px solid white';
+        const iconHtml = `
           <div style="background-color: ${bgColor}; color: white; min-width: 28px; height: 28px; padding: 0 4px; border-radius: 14px; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 11px; border: ${border}; box-shadow: 0 2px 6px rgba(0,0,0,0.35);">
-            ${isChosen ? `#${chosenRank}` : '•'}
+            #${chosenRank}
           </div>
-        </div>
-      `;
-      const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [44, 44], iconAnchor: [22, 22] });
-      const marker = L.marker([cand.lat, cand.lng], { icon, zIndexOffset: isChosen ? 600 : 400 });
+        `;
+        const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [28, 28], iconAnchor: [14, 14] });
+        marker = L.marker([cand.lat, cand.lng], { icon, zIndexOffset: 600 });
+      } else {
+        marker = L.circleMarker([cand.lat, cand.lng], {
+          radius: isFocus ? 9 : 7,
+          color: isFocus ? '#fbbf24' : '#ffffff',
+          weight: isFocus ? 3 : 2,
+          fillColor: isFocus ? '#334155' : '#64748b',
+          fillOpacity: 0.95
+        });
+      }
 
       marker.bindPopup(`
         <div style="font-family: sans-serif; font-size: 12px; color: #1e293b; min-width: 210px;">
@@ -898,6 +919,13 @@ export default function SimpleProjectDashboard({
 
       {/* 2. MAIN BODY CONTENT */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-6">
+        {isOffline && (
+          <div role="status" className="bg-rose-50 border border-rose-300 text-rose-900 text-xs rounded-xl px-4 py-3 flex items-center justify-between gap-2">
+            <span>
+              <strong>Network Offline:</strong> Showing bundled city datasets and cached telemetry. Live hardware feeds and cloud saving will resume once reconnected.
+            </span>
+          </div>
+        )}
         {mapFallbackNote && (
           <div className="bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-xl px-4 py-2 flex items-center justify-between">
             <span>{mapFallbackNote}</span>
@@ -967,7 +995,7 @@ export default function SimpleProjectDashboard({
                         type="button"
                         onClick={() => updateStationBudget(count)}
                         aria-label={`Select station budget ${count}`}
-                        className={`min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] rounded-lg font-bold text-xs transition-colors ${
+                        className={`min-w-[44px] min-h-[44px] rounded-lg font-bold text-xs transition-colors ${
                           effectiveStationCount === count
                             ? 'bg-blue-600 text-white shadow-sm'
                             : 'text-slate-700 hover:bg-slate-100 hover:text-blue-700'
@@ -2673,7 +2701,7 @@ export default function SimpleProjectDashboard({
                   disabled={isSyncingDualBay || !isAdmin}
                   title={!isAdmin ? 'Administrator sign-in required to push SoC to live hardware' : 'Sync SoC to Bay 1 & Bay 2'}
                   onClick={() => syncDualBaySoCToBothNodes(dualBay1Soc, dualBay2Soc)}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold rounded-xl shadow-sm whitespace-nowrap"
+                  className="min-h-[44px] px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold rounded-xl shadow-sm whitespace-nowrap"
                 >
                   {isAdmin ? 'Apply SoC % to Both Bays' : 'Apply SoC % (Admin Only)'}
                 </button>
@@ -2703,7 +2731,10 @@ export default function SimpleProjectDashboard({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => downloadScenarioCSV(optimizationResult, cityData)}
+                    onClick={async () => {
+                      const { downloadScenarioCSV } = await import('../../utils/export.js');
+                      downloadScenarioCSV(optimizationResult, cityData);
+                    }}
                     className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl border border-slate-300/80 transition-colors shadow-sm"
                   >
                     <Download className="w-4 h-4" />
@@ -2712,7 +2743,10 @@ export default function SimpleProjectDashboard({
 
                   <button
                     type="button"
-                    onClick={() => printScenarioReport(optimizationResult, cityData)}
+                    onClick={async () => {
+                      const { printScenarioReport } = await import('../../utils/export.js');
+                      printScenarioReport(optimizationResult, cityData);
+                    }}
                     className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm transition-colors"
                   >
                     <Printer className="w-4 h-4" />
