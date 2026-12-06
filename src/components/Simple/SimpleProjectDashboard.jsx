@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
-import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
   MapPin,
@@ -430,6 +429,7 @@ export default function SimpleProjectDashboard({
   }, [isLiveActive, tbConfig, dualBay1Soc, dualBay2Soc]);
 
   // 5. Leaflet Map Instance Ref
+  const leafletRef = useRef(null);
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const baseTileLayerRef = useRef(null);
@@ -438,50 +438,59 @@ export default function SimpleProjectDashboard({
   const lastPopupKeyRef = useRef(null);
   const [mapReady, setMapReady] = useState(0);
 
-  // Initialize Map
+  // Initialize Map (dynamic import keeps Leaflet out of Node SSR & splits chunk)
   useEffect(() => {
     if (activeTab !== 'map' || !mapContainerRef.current) return;
+    let mounted = true;
+    let resizeTimer = null;
 
-    if (mapInstanceRef.current) {
-      try {
-        mapInstanceRef.current.remove();
-      } catch (e) {}
-      mapInstanceRef.current = null;
-    }
+    (async () => {
+      const L = leafletRef.current || (await import('leaflet')).default;
+      leafletRef.current = L;
+      if (!mounted || !mapContainerRef.current) return;
 
-    if (mapContainerRef.current._leaflet_id) {
-      delete mapContainerRef.current._leaflet_id;
-    }
-
-    const map = L.map(mapContainerRef.current, {
-      center: cityData.center,
-      zoom: cityData.zoom,
-      zoomControl: true,
-      attributionControl: false
-    });
-
-    const provider = MAP_PROVIDERS[baseMap] || MAP_PROVIDERS.google_roadmap;
-    const tileLayer = L.tileLayer(provider.url, provider.options).addTo(map);
-    let tileErrors = 0;
-    tileLayer.on('tileerror', () => {
-      tileErrors += 1;
-      if (tileErrors >= 3 && baseMap !== 'osm') {
-        setBaseMap('osm');
-        setMapFallbackNote('Google map tiles throttled — switched automatically to OpenStreetMap fallback.');
+      if (mapInstanceRef.current) {
+        try {
+          mapInstanceRef.current.remove();
+        } catch (e) {}
+        mapInstanceRef.current = null;
       }
-    });
-    baseTileLayerRef.current = tileLayer;
-    markersLayerRef.current = L.layerGroup().addTo(map);
 
-    mapInstanceRef.current = map;
-    setMapReady(r => r + 1);
+      if (mapContainerRef.current._leaflet_id) {
+        delete mapContainerRef.current._leaflet_id;
+      }
 
-    const timer = setTimeout(() => {
-      if (mapInstanceRef.current) mapInstanceRef.current.invalidateSize();
-    }, 150);
+      const map = L.map(mapContainerRef.current, {
+        center: cityData.center,
+        zoom: cityData.zoom,
+        zoomControl: true,
+        attributionControl: false
+      });
+
+      const provider = MAP_PROVIDERS[baseMap] || MAP_PROVIDERS.google_roadmap;
+      const tileLayer = L.tileLayer(provider.url, provider.options).addTo(map);
+      let tileErrors = 0;
+      tileLayer.on('tileerror', () => {
+        tileErrors += 1;
+        if (tileErrors >= 3 && baseMap !== 'osm') {
+          setBaseMap('osm');
+          setMapFallbackNote('Google map tiles throttled — switched automatically to OpenStreetMap fallback.');
+        }
+      });
+      baseTileLayerRef.current = tileLayer;
+      markersLayerRef.current = L.layerGroup().addTo(map);
+
+      mapInstanceRef.current = map;
+      setMapReady(r => r + 1);
+
+      resizeTimer = setTimeout(() => {
+        if (mapInstanceRef.current) mapInstanceRef.current.invalidateSize();
+      }, 150);
+    })();
 
     return () => {
-      clearTimeout(timer);
+      mounted = false;
+      if (resizeTimer) clearTimeout(resizeTimer);
       if (mapInstanceRef.current) {
         try {
           mapInstanceRef.current.remove();
@@ -506,7 +515,8 @@ export default function SimpleProjectDashboard({
 
   // Render Markers & Polygons on Map
   useEffect(() => {
-    if (!mapInstanceRef.current || !markersLayerRef.current) return;
+    const L = leafletRef.current;
+    if (!L || !mapInstanceRef.current || !markersLayerRef.current) return;
     markersLayerRef.current.clearLayers();
     markerByKeyRef.current = {};
 

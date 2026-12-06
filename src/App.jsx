@@ -37,6 +37,9 @@ function isUnknownPathname(pathname) {
 }
 
 function readUrlState() {
+  if (typeof window === 'undefined') {
+    return { view: 'simple', tab: 'map', city: 'bengaluru', stations: null, obj: null, scenario: null };
+  }
   const params = new URLSearchParams(window.location.search);
   const viewParam = params.get('view');
   const tabParam = params.get('tab');
@@ -54,7 +57,7 @@ function readUrlState() {
   };
 }
 
-function buildSearchString(state, existingSearch = window.location.search) {
+function buildSearchString(state, existingSearch = typeof window !== 'undefined' ? window.location.search : '') {
   const params = new URLSearchParams(existingSearch);
 
   if (state.view && state.view !== 'simple') params.set('view', state.view);
@@ -112,7 +115,7 @@ function ViewFallback() {
 
 function MainLayout() {
   const { isAuthenticated, isAdmin } = useAuth();
-  const [pathname, setPathname] = useState(() => window.location.pathname);
+  const [pathname, setPathname] = useState(() => (typeof window !== 'undefined' ? window.location.pathname : '/'));
   const initialUrl = readUrlState();
   const [activeView, setActiveView] = useState(initialUrl.view);
   const [currentCityId, setCurrentCityId] = useState(initialUrl.city);

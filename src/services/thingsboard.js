@@ -25,6 +25,7 @@ export const DEFAULT_TB_CONFIG = {
 };
 
 export function getThingsBoardConfig() {
+  if (typeof localStorage === 'undefined') return { ...DEFAULT_TB_CONFIG };
   try {
     const saved = localStorage.getItem('thingsboard_hw_config');
     if (saved) {
