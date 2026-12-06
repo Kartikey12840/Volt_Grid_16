@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Shield, FileText, Mail, X, ExternalLink } from 'lucide-react';
+import { Shield, FileText, Mail, X, ExternalLink, Download } from 'lucide-react';
 import VoltGridLogo from './VoltGridLogo.jsx';
 
 const LEGAL_TOPICS = {
@@ -107,6 +107,16 @@ export default function SiteFooter({ dark = false, onNavigateHome }) {
             >
               Contact
             </button>
+            <a
+              href="/VoltGrid_AI_Project_Guide_and_Deck.pdf"
+              download="VoltGrid_AI_Project_Guide_and_Deck.pdf"
+              className={`min-h-[44px] px-3 py-2 rounded-lg font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                dark ? 'text-slate-200 hover:bg-slate-800' : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Deck PDF</span>
+            </a>
             <a
               href="https://github.com/Kartikey12840/Volt_Grid_16"
               target="_blank"

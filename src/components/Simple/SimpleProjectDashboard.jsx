@@ -85,6 +85,28 @@ export default function SimpleProjectDashboard({
   const [isOffline, setIsOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false);
 
   useEffect(() => {
+    try {
+      if (localStorage.getItem('voltgrid_theme') === 'dark') {
+        setIsDarkMode(true);
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+  }, []);
+
+  const toggleTheme = () => {
+    setIsDarkMode(prev => {
+      const next = !prev;
+      try {
+        localStorage.setItem('voltgrid_theme', next ? 'dark' : 'light');
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
     const handleOffline = () => setIsOffline(true);
     const handleOnline = () => setIsOffline(false);
     window.addEventListener('offline', handleOffline);
@@ -696,7 +718,7 @@ export default function SimpleProjectDashboard({
 
             <button
               type="button"
-              onClick={() => setIsDarkMode((d) => !d)}
+              onClick={toggleTheme}
               aria-label={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
               title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
               className="min-w-[44px] min-h-[44px] px-2.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-bold flex items-center justify-center gap-1 transition-colors"
@@ -787,7 +809,7 @@ export default function SimpleProjectDashboard({
           <div className="flex md:hidden items-center gap-2">
             <button
               type="button"
-              onClick={() => setIsDarkMode((d) => !d)}
+              onClick={toggleTheme}
               aria-label={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
               className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-slate-100 text-slate-800 border border-slate-300"
             >
@@ -2748,7 +2770,7 @@ export default function SimpleProjectDashboard({
         {activeTab === 'analytics' && (
           <div className="space-y-6">
             <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-sm space-y-5">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
                     <BarChart3 className="w-5 h-5 text-blue-600" />
@@ -2759,7 +2781,7 @@ export default function SimpleProjectDashboard({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={async () => {
@@ -2771,6 +2793,15 @@ export default function SimpleProjectDashboard({
                     <Download className="w-4 h-4" />
                     <span>Download CSV</span>
                   </button>
+
+                  <a
+                    href="/VoltGrid_AI_Project_Guide_and_Deck.pdf"
+                    download="VoltGrid_AI_Project_Guide_and_Deck.pdf"
+                    className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl border border-slate-300/80 transition-colors shadow-sm"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Project Guide PDF</span>
+                  </a>
 
                   <button
                     type="button"
