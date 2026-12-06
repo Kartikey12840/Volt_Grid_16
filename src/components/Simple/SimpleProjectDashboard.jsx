@@ -2469,25 +2469,27 @@ export default function SimpleProjectDashboard({
                   <span className="text-blue-700 font-semibold">Peak Rush: 08:00–10:00 &amp; 17:00–20:00</span>
                 </div>
 
-                <div className="w-full overflow-hidden">
-                  <div className="flex items-stretch gap-0.5 sm:gap-1 h-28 pt-2 w-full">
+                <div className="w-full space-y-1.5 pt-2">
+                  <div className="flex items-end gap-0.5 sm:gap-1 h-24 px-1 w-full">
                     {DEFAULT_HOURLY_BUSYNESS.map((item, idx) => (
-                      <div key={idx} className="flex-1 min-w-0 h-full flex flex-col justify-end items-center gap-1">
-                        <div className="w-full flex-1 flex items-end">
-                          <div
-                            className={`w-full rounded-t-sm transition-all ${
-                              item.busyPct > 80 ? 'bg-rose-500' : item.busyPct > 50 ? 'bg-amber-500' : 'bg-blue-500'
-                            }`}
-                            style={{ height: `${Math.max(8, item.busyPct)}%` }}
-                          />
-                        </div>
-                        <span className={`text-[9px] leading-none text-slate-600 font-mono whitespace-nowrap ${
-                          idx % 3 === 0 ? 'inline' : 'hidden sm:inline'
-                        }`}>
-                          {item.hour.split(':')[0]}h
-                        </span>
-                      </div>
+                      <div
+                        key={idx}
+                        title={`${item.hour}: ${item.busyPct}% busy`}
+                        className={`flex-1 min-w-0 rounded-t-sm transition-all ${
+                          item.busyPct > 80 ? 'bg-rose-500' : item.busyPct > 50 ? 'bg-amber-500' : 'bg-blue-500'
+                        }`}
+                        style={{ height: `${Math.max(8, item.busyPct)}%` }}
+                      />
                     ))}
+                  </div>
+                  <div className="flex items-center justify-between px-1 text-[10px] leading-none text-slate-600 font-mono border-t border-slate-200/80 pt-1.5">
+                    <span>06h</span>
+                    <span>09h</span>
+                    <span>12h</span>
+                    <span>15h</span>
+                    <span>18h</span>
+                    <span>21h</span>
+                    <span>23h</span>
                   </div>
                 </div>
               </div>
