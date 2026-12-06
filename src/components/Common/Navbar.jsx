@@ -68,13 +68,13 @@ export default function Navbar({
         <div className="h-6 w-px bg-slate-800 hidden md:block" />
 
         {/* City Dropdown */}
-        <div className="relative flex items-center gap-1.5 bg-[#162032] border border-slate-700 rounded-lg px-2 sm:px-2.5 py-1.5">
-          <MapPin className="w-3.5 h-3.5 text-blue-400" />
+        <div className="relative flex items-center gap-1.5 bg-[#162032] border border-slate-700 rounded-lg px-2 py-1">
+          <MapPin className="w-3.5 h-3.5 text-blue-400 shrink-0" />
           <select
             value={currentCityId}
             aria-label="Select city"
             onChange={(e) => onCityChange(e.target.value)}
-            className="bg-transparent text-xs font-semibold text-slate-200 focus:outline-none cursor-pointer pr-1 min-h-[36px]"
+            className="bg-transparent text-xs font-semibold text-slate-200 focus:outline-none cursor-pointer pr-1 py-0.5"
           >
             {CITIES_LIST.map(city => (
               <option key={city.id} value={city.id} className="bg-slate-900 text-slate-200">

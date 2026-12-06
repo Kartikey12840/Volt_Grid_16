@@ -280,6 +280,7 @@ export default function MapEngine({
               isSelected ? 'bg-blue-600 text-white ring-2 ring-blue-300 shadow-md' : 'bg-[#162032] border border-blue-400 text-blue-400 shadow-sm'
             }">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2L4.5 13.5H11L9.5 22L19.5 10.5H13L13 2Z"/></svg>
+              <span class="sr-only">${escapeHtml(stn.name)}</span>
             </div>
           </div>
         `;
@@ -292,7 +293,7 @@ export default function MapEngine({
           popupAnchor: [0, -14]
         });
 
-        const marker = L.marker([stn.lat, stn.lng], { icon: customIcon });
+        const marker = L.marker([stn.lat, stn.lng], { icon: customIcon, title: stn.name, alt: stn.name });
 
         marker.on('click', () => {
           if (onSelectStation) {
@@ -338,6 +339,7 @@ export default function MapEngine({
         const iconHtml = `
           <div class="flex items-center justify-center w-6 h-6 rounded bg-purple-950 border border-purple-400 text-purple-200 shadow text-[10px] font-bold">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3"/></svg>
+            <span class="sr-only">${escapeHtml(sub.name || 'Grid Substation')}</span>
           </div>
         `;
         const icon = L.divIcon({
@@ -347,7 +349,7 @@ export default function MapEngine({
           iconAnchor: [12, 12]
         });
 
-        const marker = L.marker([sub.lat, sub.lng], { icon });
+        const marker = L.marker([sub.lat, sub.lng], { icon, title: sub.name || 'Grid Substation', alt: sub.name || 'Grid Substation' });
         marker.bindTooltip(`
           <div class="font-sans text-xs">
             <strong class="text-purple-300">Substation: ${escapeHtml(sub.name)}</strong><br/>

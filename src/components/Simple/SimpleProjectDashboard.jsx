@@ -558,10 +558,11 @@ export default function SimpleProjectDashboard({
       const iconHtml = `
         <div style="background-color: ${isSelected ? '#047857' : '#059669'}; color: white; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: ${isSelected ? '3px solid #fbbf24' : '2px solid white'}; box-shadow: 0 2px 6px rgba(0,0,0,0.3);">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2L4.5 13.5H11L9.5 22L19.5 10.5H13L13 2Z"/></svg>
+          <span class="sr-only">${escapeHtml(stn.name)}</span>
         </div>
       `;
       const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [28, 28], iconAnchor: [14, 14] });
-      const marker = L.marker([stn.lat, stn.lng], { icon, zIndexOffset: 100 });
+      const marker = L.marker([stn.lat, stn.lng], { icon, zIndexOffset: 100, title: stn.name, alt: stn.name });
       marker.bindPopup(`
         <div style="font-family: sans-serif; font-size: 12px; color: #1e293b; min-width: 190px;">
           <strong style="font-size: 13px; color: #047857;">Operational Station</strong><br/>
