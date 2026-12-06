@@ -106,7 +106,7 @@ I can explain why specific candidate sites were selected in **${cityData.name}**
   };
 
   return (
-    <div className="fixed inset-y-0 right-0 z-50 w-full sm:w-[440px] bg-dark-900 border-l border-slate-700/80 shadow-2xl flex flex-col animate-slide-left">
+    <div className="fixed inset-y-0 right-0 z-[1200] w-full sm:w-[440px] bg-dark-900 border-l border-slate-700/80 shadow-2xl flex flex-col animate-slide-left">
       {/* Header */}
       <div className="p-4 border-b border-slate-800 bg-slate-900 flex items-center justify-between">
         <div className="flex items-center gap-2.5">

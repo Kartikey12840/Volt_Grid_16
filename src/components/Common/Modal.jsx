@@ -13,7 +13,7 @@ export default function Modal({ isOpen, onClose, title, subtitle, children, maxW
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-dark-950/80 backdrop-blur-sm animate-fade-in">
+    <div className="fixed inset-0 z-[1200] flex items-center justify-center p-4 bg-dark-950/80 backdrop-blur-sm animate-fade-in">
       <div 
         className="fixed inset-0" 
         onClick={onClose}

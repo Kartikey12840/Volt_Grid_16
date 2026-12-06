@@ -119,16 +119,12 @@ function MainLayout() {
   const [selectedCandidate, setSelectedCandidate] = useState(null);
   const [optimizationResult, setOptimizationResult] = useState(null);
   const [activeScenarioName, setActiveScenarioName] = useState('Bengaluru Benchmark Plan');
-  const [sharedScenario, setSharedScenario] = useState(() =>
-    initialUrl.stations || initialUrl.obj
-      ? {
-          cityId: initialUrl.city,
-          stationCount: initialUrl.stations || 3,
-          objective: initialUrl.obj || 'max_coverage',
-          tab: initialUrl.tab
-        }
-      : { tab: initialUrl.tab }
-  );
+  const [sharedScenario, setSharedScenario] = useState(() => ({
+    cityId: initialUrl.city,
+    stationCount: initialUrl.stations || 3,
+    objective: initialUrl.obj || 'max_coverage',
+    tab: initialUrl.tab
+  }));
 
   // Modals state
   const [isExportOpen, setIsExportOpen] = useState(false);

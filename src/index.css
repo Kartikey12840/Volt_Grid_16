@@ -187,14 +187,27 @@ html, body {
   color: #f1f5f9 !important;
   border-color: #334155 !important;
 }
+.voltgrid-dark [class*="bg-gradient-to-"],
 .voltgrid-dark .bg-slate-50,
 .voltgrid-dark .bg-slate-50\/80,
 .voltgrid-dark .bg-slate-50\/90,
 .voltgrid-dark .bg-slate-100,
 .voltgrid-dark .bg-slate-100\/70,
-.voltgrid-dark .bg-slate-100\/80 {
+.voltgrid-dark .bg-slate-100\/80,
+.voltgrid-dark .bg-blue-50,
+.voltgrid-dark .bg-blue-50\/60,
+.voltgrid-dark .bg-indigo-50,
+.voltgrid-dark .bg-emerald-50,
+.voltgrid-dark .bg-emerald-50\/70,
+.voltgrid-dark .bg-emerald-50\/80,
+.voltgrid-dark .bg-amber-50,
+.voltgrid-dark .bg-amber-50\/80,
+.voltgrid-dark .bg-rose-50,
+.voltgrid-dark .bg-rose-50\/80,
+.voltgrid-dark .bg-purple-50 {
+  background-image: none !important;
   background-color: #162032 !important;
-  color: #e2e8f0 !important;
+  color: #f1f5f9 !important;
   border-color: #334155 !important;
 }
 .voltgrid-dark .text-slate-900,
@@ -205,6 +218,27 @@ html, body {
 .voltgrid-dark .text-slate-600,
 .voltgrid-dark .text-slate-500 {
   color: #cbd5e1 !important;
+}
+.voltgrid-dark .text-blue-700,
+.voltgrid-dark .text-blue-800,
+.voltgrid-dark .text-indigo-700,
+.voltgrid-dark .text-indigo-800 {
+  color: #93c5fd !important;
+}
+.voltgrid-dark .text-emerald-700,
+.voltgrid-dark .text-emerald-800,
+.voltgrid-dark .text-emerald-600 {
+  color: #6ee7b7 !important;
+}
+.voltgrid-dark .text-amber-700,
+.voltgrid-dark .text-amber-800,
+.voltgrid-dark .text-amber-900 {
+  color: #fcd34d !important;
+}
+.voltgrid-dark .text-rose-700,
+.voltgrid-dark .text-rose-800,
+.voltgrid-dark .text-rose-900 {
+  color: #fda4af !important;
 }
 .voltgrid-dark input,
 .voltgrid-dark select {
