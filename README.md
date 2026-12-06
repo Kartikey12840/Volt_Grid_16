@@ -52,7 +52,8 @@ Before flashing `firmware/esp32-charging-bay`, put your Wi-Fi credentials and Th
 
 - React 18, Vite, Tailwind CSS, Lucide icons
 - Leaflet with Google / Carto / ESRI tile layers
-- Vercel serverless endpoints (`api/`) for ThingsBoard telemetry and Gemini assistant requests
+- Supabase PostgreSQL database with RLS policies and SQL migrations (`supabase/`)
+- Vercel serverless endpoints (`api/`) for auth, Supabase persistence, ThingsBoard telemetry, and Gemini assistant requests
 - ESP32 firmware in C++ (PlatformIO, `PubSubClient`, `ArduinoJson`, `DHT`)
 
 ---
@@ -63,6 +64,12 @@ Before flashing `firmware/esp32-charging-bay`, put your Wi-Fi credentials and Th
 git clone https://github.com/Kartikey12840/Volt_Grid_16.git
 cd Volt_Grid_16
 npm install
+cp .env.example .env.local
+```
+
+Fill in the keys in `.env.local` (the UI also works with deterministic fallback data if optional external keys are omitted), then start the dev server:
+
+```bash
 npm run dev
 ```
 
@@ -85,8 +92,14 @@ Volt_Grid_16/
 │   └── screenshots/                             # UI screenshots
 ├── firmware/
 │   └── esp32-charging-bay/      # ESP32 PlatformIO source code
+├── scripts/
+│   └── seed-supabase.mjs        # Database seed helper
 ├── src/                         # React frontend, map engine, city data, optimizer
+├── supabase/
+│   └── migrations/              # PostgreSQL schema and RLS migrations
+├── .env.example
 ├── index.html
+├── LICENSE
 ├── package.json
 ├── vercel.json
 └── vite.config.js
