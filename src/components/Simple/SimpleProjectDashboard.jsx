@@ -129,8 +129,23 @@ export default function SimpleProjectDashboard({
   const [showCoverageCircles, setShowCoverageCircles] = useState(true);
   const [directoryFilter, setDirectoryFilter] = useState('all'); // 'all' | 'selected' | 'remaining'
   const [directorySearch, setDirectorySearch] = useState('');
+  const [opsMode, setOpsMode] = useState('customer'); // 'customer' | 'lab'
+  const [toast, setToast] = useState(null);
   const [isAIOpen, setIsAIOpen] = useState(false);
   const [remoteCityData, setRemoteCityData] = useState(null);
+  const toastTimerRef = useRef(null);
+
+  const showToast = (message, type = 'success') => {
+    setToast({ message, type });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 3200);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (initialScenario) {
@@ -145,6 +160,9 @@ export default function SimpleProjectDashboard({
     setActiveTab(nextTab);
     setIsMobileMenuOpen(false);
     onSyncUrlState?.({ tab: nextTab, city: currentCityId, stations: stationCount, obj: objectiveId });
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   const updateDashboardCity = (nextCityId) => {
@@ -255,6 +273,7 @@ export default function SimpleProjectDashboard({
   }, [cityData, selectedStationId]);
 
   const focusSiteOnMap = (site, isCandidate = true) => {
+    skipNextFitBoundsRef.current = true;
     if (isCandidate) {
       setSelectedCandidateId(site.id);
       setSelectedStationId(null);
@@ -267,7 +286,7 @@ export default function SimpleProjectDashboard({
       if (mapInstanceRef.current && site.lat && site.lng) {
         mapInstanceRef.current.flyTo([site.lat, site.lng], 13.5, { duration: 0.7 });
       }
-    }, 120);
+    }, 150);
   };
 
   // 3. Hardware Connection & ThingsBoard Live State (No fake demo defaults)
@@ -463,7 +482,21 @@ export default function SimpleProjectDashboard({
   const markersLayerRef = useRef(null);
   const markerByKeyRef = useRef({});
   const lastPopupKeyRef = useRef(null);
+  const skipNextFitBoundsRef = useRef(false);
   const [mapReady, setMapReady] = useState(0);
+
+  // Close open modals via Escape key
+  useEffect(() => {
+    if (!isTbModalOpen && !isSaveModalOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setIsTbModalOpen(false);
+        setIsSaveModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isTbModalOpen, isSaveModalOpen]);
 
   // Initialize Map (dynamic import keeps Leaflet out of Node SSR & splits chunk)
   useEffect(() => {
@@ -534,10 +567,10 @@ export default function SimpleProjectDashboard({
     baseTileLayerRef.current.setUrl(provider.url);
   }, [baseMap, mapReady]);
 
-  // Update center on city change
+  // Reset fitBounds suppression when city changes
   useEffect(() => {
     if (!mapInstanceRef.current) return;
-    mapInstanceRef.current.flyTo(cityData.center, cityData.zoom, { duration: 1 });
+    skipNextFitBoundsRef.current = false;
   }, [cityData]);
 
   // Render Markers & Polygons on Map
@@ -664,6 +697,18 @@ export default function SimpleProjectDashboard({
 
     if (lastPopupKeyRef.current && markerByKeyRef.current[lastPopupKeyRef.current]) {
       markerByKeyRef.current[lastPopupKeyRef.current].openPopup();
+    }
+
+    // Auto-fit map viewport so recommended sites (#1..#N) are never clipped on desktop or mobile
+    if (skipNextFitBoundsRef.current) {
+      skipNextFitBoundsRef.current = false;
+    } else if (!selectedStationId && optimizationResult.selectedCandidates.length > 0) {
+      const points = optimizationResult.selectedCandidates.map(c => [c.lat, c.lng]);
+      if (cityData.center) points.push(cityData.center);
+      const bounds = L.latLngBounds(points);
+      if (bounds.isValid()) {
+        mapInstanceRef.current.fitBounds(bounds, { padding: [44, 44], maxZoom: 13, animate: true });
+      }
     }
 
   }, [cityData, optimizationResult, selectedCandidate, selectedStationId, mapReady, showDemandZones, showCoverageCircles]);
@@ -1050,9 +1095,9 @@ export default function SimpleProjectDashboard({
 
               {/* Before -> After City Impact KPI Strip + Objective Weight Breakdown */}
               <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 pt-2 border-t border-blue-200/50">
-                <div className="bg-white/95 rounded-xl p-2.5 border border-slate-200/80 shadow-sm">
+                <div className="bg-white/95 rounded-xl p-2.5 border border-slate-200/80 shadow-sm min-w-0">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-600">Network Coverage</div>
-                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                  <div className="flex flex-wrap items-baseline gap-1.5 mt-0.5">
                     <span className="text-xs font-semibold text-slate-600 line-through">{optimizationResult.metrics.before.coverage}%</span>
                     <span className="text-base font-extrabold text-emerald-700">{optimizationResult.metrics.after.coverage}%</span>
                     <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
@@ -1061,18 +1106,18 @@ export default function SimpleProjectDashboard({
                   </div>
                 </div>
 
-                <div className="bg-white/95 rounded-xl p-2.5 border border-slate-200/80 shadow-sm">
+                <div className="bg-white/95 rounded-xl p-2.5 border border-slate-200/80 shadow-sm min-w-0">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-600">Demand Served</div>
-                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                  <div className="flex flex-wrap items-baseline gap-1.5 mt-0.5">
                     <span className="text-xs font-semibold text-slate-600">{optimizationResult.metrics.before.demandServed}%</span>
                     <span className="text-slate-600 text-xs">→</span>
                     <span className="text-base font-extrabold text-blue-700">{optimizationResult.metrics.after.demandServed}%</span>
                   </div>
                 </div>
 
-                <div className="bg-white/95 rounded-xl p-2.5 border border-slate-200/80 shadow-sm">
+                <div className="bg-white/95 rounded-xl p-2.5 border border-slate-200/80 shadow-sm min-w-0">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-600">New Fast Plugs</div>
-                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                  <div className="flex flex-wrap items-baseline gap-1.5 mt-0.5">
                     <span className="text-base font-extrabold text-slate-900">+{optimizationResult.metrics.impact.totalNewFastPlugs} DC</span>
                     <span className="text-[10px] font-semibold text-slate-600">
                       {optimizationResult.metrics.impact.totalNewAcPlugs ? `(+${optimizationResult.metrics.impact.totalNewAcPlugs} AC · ${optimizationResult.metrics.after.totalStations} hubs)` : `(${optimizationResult.metrics.after.totalStations} hubs total)`}
@@ -1080,9 +1125,9 @@ export default function SimpleProjectDashboard({
                   </div>
                 </div>
 
-                <div className="bg-white/95 rounded-xl p-2.5 border border-slate-200/80 shadow-sm">
+                <div className="bg-white/95 rounded-xl p-2.5 border border-slate-200/80 shadow-sm min-w-0">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-600">Avg Site Score</div>
-                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                  <div className="flex flex-wrap items-baseline gap-1.5 mt-0.5">
                     <span className="text-base font-extrabold text-indigo-700">{optimizationResult.metrics.impact.avgCandidateScore}/100</span>
                     <span className="text-[10px] font-semibold text-slate-600">
                       ~{optimizationResult.metrics.impact.estDailySessionsPerStation} sess/day/site
@@ -1547,7 +1592,54 @@ export default function SimpleProjectDashboard({
                 </span>
               </div>
 
-              <div className="overflow-x-auto rounded-xl border border-slate-100">
+              {/* Mobile Card List (Zero Horizontal Scroll on Phones/Narrow Panes) */}
+              <div className="grid grid-cols-1 gap-3 md:hidden">
+                {filteredCandidates.map((cand) => {
+                  const nearest = getNearestExisting(cand.lat, cand.lng);
+                  return (
+                    <div key={cand.id} className={`rounded-xl border p-3.5 space-y-2.5 ${cand.isChosen ? 'bg-blue-50/40 border-blue-200' : 'bg-white border-slate-200'}`}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          {cand.isChosen ? (
+                            <span className="inline-flex items-center gap-1 bg-blue-600 text-white font-bold px-2 py-0.5 rounded-full text-[10px] mb-1">
+                              <CheckCircle2 className="w-3 h-3" /> Recommended #{cand.finalRank}
+                            </span>
+                          ) : (
+                            <span className="inline-block text-[10px] font-mono font-bold text-slate-500 mb-1">Rank #{cand.finalRank}</span>
+                          )}
+                          <h3 className="text-sm font-bold text-slate-900 leading-snug">{cand.name}</h3>
+                          <p className="text-[11px] text-slate-500">
+                            {cand.address && !cand.address.startsWith(cand.name) ? cand.address : (cand.zone || `${cityData.name} Corridor`)}
+                          </p>
+                        </div>
+                        <span className="text-xs font-mono font-bold text-blue-700 bg-blue-50 px-2 py-1 rounded-lg border border-blue-200 shrink-0">
+                          {cand.composite_score}/100
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-[11px] pt-2 border-t border-slate-100">
+                        <div><span className="text-slate-400 block text-[10px]">Demand / Gap</span><strong>{cand.demand_score} / {cand.coverage_gap_score}</strong></div>
+                        <div><span className="text-slate-400 block text-[10px]">Grid Fit</span><strong>{cand.grid_fit_score || cand.grid_score || 86}/100</strong></div>
+                        <div><span className="text-slate-400 block text-[10px]">Nearest Hub</span><strong>{nearest?.km != null ? `${nearest.km} km` : 'N/A'}</strong></div>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <span className="text-[11px] font-medium text-slate-600">{cand.suggested_config || '4x 120kW DC Fast'}</span>
+                        <button
+                          type="button"
+                          onClick={() => focusSiteOnMap(cand, true)}
+                          className="min-h-[40px] px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold text-[11px] shrink-0"
+                        >
+                          View on Map →
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+                {filteredCandidates.length === 0 && (
+                  <div className="p-6 text-center text-slate-500 text-xs">No candidate locations match your current search/filter.</div>
+                )}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-100">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50/90 text-slate-500 font-bold text-[10px] tracking-wider uppercase border-b border-slate-200/80">
                     <tr>
@@ -1631,7 +1723,37 @@ export default function SimpleProjectDashboard({
                 </span>
               </div>
 
-              <div className="overflow-x-auto rounded-xl border border-slate-100">
+              {/* Mobile Card List (Existing Operational Stations) */}
+              <div className="grid grid-cols-1 gap-3 md:hidden">
+                {filteredExisting.map((stn, idx) => (
+                  <div key={stn.id} className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="text-[10px] font-mono text-slate-400">#{idx + 1} · {stn.operator}</span>
+                        <h3 className="text-sm font-bold text-slate-900 leading-snug">{stn.name}</h3>
+                      </div>
+                      <span className="bg-emerald-50 text-emerald-700 font-mono font-bold px-2 py-0.5 rounded-lg border border-emerald-200 text-[11px] shrink-0">
+                        {stn.power_kw} kW
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px]">
+                      <span className="text-slate-600">{stn.ports || stn.fast_plugs || 4} Ports · {stn.charger_type || stn.connectors?.join(', ') || 'CCS2 Fast'}</span>
+                      <button
+                        type="button"
+                        onClick={() => focusSiteOnMap(stn, false)}
+                        className="min-h-[40px] px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[11px] shrink-0"
+                      >
+                        View on Map →
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                {filteredExisting.length === 0 && (
+                  <div className="p-6 text-center text-slate-500 text-xs">No operational stations match your search query.</div>
+                )}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-100">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50/90 text-slate-600 font-bold text-[10px] tracking-wider uppercase border-b border-slate-200/80">
                     <tr>
@@ -1696,7 +1818,7 @@ export default function SimpleProjectDashboard({
           const stationMaxW = 3000;
           const activeBayCount = (b1Online && tbLiveMetrics.bayStatus === 'CHARGING' ? 1 : 0) + (b2Online && tbBay2Metrics.bayStatus === 'CHARGING' ? 1 : 0);
 
-          const renderHardwareBayCard = (title, subtitle, online, m, accent) => {
+          const renderHardwareBayCard = (bayKey, title, subtitle, online, m, accent) => {
             const isCharging = online && m?.bayStatus === 'CHARGING';
             const throttle = m?.throttleLevel ?? 100;
             const decision = m?.loadDecision || m?.bayStatus || 'OFFLINE';
@@ -1705,9 +1827,21 @@ export default function SimpleProjectDashboard({
             const isGreen = isCharging && !isRedSolid && !isRedBlink;
             const currentPct = online && m?.current !== null ? Math.min(100, Math.round((m.current / 16) * 100)) : 0;
 
+            const statusLabel = opsMode === 'lab'
+              ? (!online ? 'LED & Relay Offline'
+                  : !isCharging ? 'Green/Red LEDs OFF • Relay OPEN'
+                  : isRedSolid ? 'Strong Solid Red LED • Relay 50% / Trip'
+                  : isRedBlink ? 'Blinking Red LED • Relay 70% Cycling'
+                  : 'Green LED Glowing • Relay Solid ON')
+              : (!online ? 'Dispenser Offline'
+                  : !isCharging ? 'Dispenser Ready • Contactor Open'
+                  : isRedSolid ? 'Throttled 50% • Grid Protection'
+                  : isRedBlink ? 'Smart Taper 70% • Balanced'
+                  : 'Charging 100% • Contactor Closed');
+
             return (
               <div
-                key={title}
+                key={bayKey}
                 className={`rounded-2xl p-5 border shadow-sm space-y-4 transition-all ${
                   !online
                     ? 'bg-slate-50/70 border-slate-200/80'
@@ -1763,16 +1897,12 @@ export default function SimpleProjectDashboard({
                         : 'bg-slate-200 border-slate-300'
                     }`} />
                     <span className="font-semibold text-slate-700">
-                      {!online ? 'LED & Relay Offline'
-                        : !isCharging ? 'Green/Red LEDs OFF • Relay OPEN'
-                        : isRedSolid ? 'Strong Solid Red LED • Relay 50% / Trip'
-                        : isRedBlink ? 'Blinking Red LED • Relay 70% Cycling'
-                        : 'Green LED Glowing • Relay Solid ON'}
+                      {statusLabel}
                     </span>
                   </div>
                   <span className="font-mono text-[11px] text-slate-500">
-                    {online && m.bay1SocPct !== null && title.includes('BAY 1') ? `SoC: ${m.bay1SocPct}%`
-                      : online && m.bay2SocPct !== null && title.includes('BAY 2') ? `SoC: ${m.bay2SocPct}%` : 'Live Feed'}
+                    {online && bayKey === 'BAY_1' && m.bay1SocPct !== null ? `SoC: ${m.bay1SocPct}%`
+                      : online && bayKey === 'BAY_2' && m.bay2SocPct !== null ? `SoC: ${m.bay2SocPct}%` : 'Live Feed'}
                   </span>
                 </div>
 
@@ -1867,15 +1997,39 @@ export default function SimpleProjectDashboard({
               <div className="flex flex-col md:flex-row md:items-center justify-between pb-4 border-b border-slate-100 gap-3">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                    <Cpu className="w-5 h-5 text-blue-600" />
-                    Dual-Bay IoT Hardware Monitor (BAY 1 &amp; BAY 2)
+                    <Cpu className="w-5 h-5 text-blue-600 shrink-0" />
+                    {opsMode === 'lab'
+                      ? 'Dual-Bay IoT Hardware Monitor (BAY 1 & BAY 2)'
+                      : 'Live Charger Operations & Safety Telemetry'}
                   </h2>
                   <p className="text-xs text-slate-600 mt-0.5">
-                    Real-time telemetry streamed over ThingsBoard Cloud from your physical ESP32 breadboard and VS Code Wokwi node
+                    {opsMode === 'lab'
+                      ? 'Real-time telemetry streamed over ThingsBoard Cloud from your physical ESP32 breadboard and VS Code Wokwi node'
+                      : 'Real-time dispenser voltage, current, thermal protection (60°C cutoff), and Edge AI status via secure cloud bridge'}
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex bg-slate-100 p-0.5 rounded-xl border border-slate-200 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setOpsMode('customer')}
+                      className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
+                        opsMode === 'customer' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Customer View
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOpsMode('lab')}
+                      className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
+                        opsMode === 'lab' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Hardware Lab
+                    </button>
+                  </div>
                   <span className={`px-3 py-1 rounded-full text-xs font-bold border ${
                     !isLiveActive
                       ? 'bg-slate-100 text-slate-600 border-slate-200'
@@ -1909,7 +2063,12 @@ export default function SimpleProjectDashboard({
 
                   <button
                     onClick={() => {
-                      setTempConfig({ ...tbConfig });
+                      const usingServer = tbConfig.useServerBackend !== false;
+                      setTempConfig({
+                        ...tbConfig,
+                        token: usingServer ? '' : (tbConfig.token || ''),
+                        bay2Token: usingServer ? '' : (tbConfig.bay2Token || '')
+                      });
                       setTestResult(null);
                       setIsTbModalOpen(true);
                     }}
@@ -1941,7 +2100,9 @@ export default function SimpleProjectDashboard({
                   <div className="space-y-1">
                     <h3 className="text-sm font-bold text-slate-900">Hardware Feed Disconnected</h3>
                     <p className="text-xs text-slate-600">
-                      All meters show <span className="font-mono font-bold">—</span> until live data arrives from your ESP32 breadboard (BAY 1) or VS Code Wokwi (BAY 2).
+                      {opsMode === 'lab'
+                        ? <>All meters show <span className="font-mono font-bold">—</span> until live data arrives from your ESP32 breadboard (BAY 1) or VS Code Wokwi (BAY 2).</>
+                        : <>All meters show <span className="font-mono font-bold">—</span> until live telemetry arrives from Charger Bay A and Charger Bay B.</>}
                     </p>
                   </div>
                   <button
@@ -2041,15 +2202,17 @@ export default function SimpleProjectDashboard({
               {/* Separate BAY 1 & BAY 2 Live Cards */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {renderHardwareBayCard(
-                  'BAY 1 — Physical Breadboard (COM5)',
-                  'Secured via /api/telemetry (Server Env Token)',
+                  'BAY_1',
+                  opsMode === 'lab' ? 'BAY 1 — Physical Breadboard (COM5)' : 'Charger Bay A — Primary CCS2 Dispenser',
+                  opsMode === 'lab' ? 'Secured via /api/telemetry (Server Env Token)' : 'Cloud Telemetry Active • Hub Node #1',
                   b1Online,
                   tbLiveMetrics,
                   'blue'
                 )}
                 {renderHardwareBayCard(
-                  'BAY 2 — VS Code Wokwi ESP32',
-                  'Secured via /api/telemetry (Server Env Token)',
+                  'BAY_2',
+                  opsMode === 'lab' ? 'BAY 2 — VS Code Wokwi ESP32' : 'Charger Bay B — Secondary CCS2 Dispenser',
+                  opsMode === 'lab' ? 'Secured via /api/telemetry (Server Env Token)' : 'Cloud Telemetry Active • Hub Node #2',
                   b2Online,
                   tbBay2Metrics,
                   'indigo'
@@ -2238,19 +2401,30 @@ export default function SimpleProjectDashboard({
         {/* TAB 4: BATTERY SWAPPING STATION (BSS) INVENTORY & PROBABILITY   */}
         {/* ============================================================== */}
         {activeTab === 'swap' && (() => {
-          const slots = bssData?.slots || Array.from({ length: 20 }, (_, idx) => ({
+          const isBssLoadingInitial = isRefreshingBss && !bssData;
+          const slots = bssData?.slots || (isBssLoadingInitial ? [] : Array.from({ length: 20 }, (_, idx) => ({
             slot_number: idx + 1,
             status: idx < 14 ? 'charged' : idx < 18 ? 'charging' : 'empty',
             pack_soc_pct: idx < 14 ? 100 : idx < 18 ? 72 : 15
-          }));
+          })));
+          const activeReservedSlotSet = new Set(
+            slots
+              .filter(s => s.reserved_until && new Date(s.reserved_until) > new Date())
+              .map(s => s.slot_number)
+          );
           const summary = bssData?.summary || {
             charged: slots.filter(s => s.status === 'charged').length,
             charging: slots.filter(s => s.status === 'charging').length,
             empty: slots.filter(s => s.status === 'empty').length,
-            swapProbability: 92,
-            availabilityLabel: 'High Availability'
+            swapProbability: slots.length ? 92 : 0,
+            availabilityLabel: slots.length ? 'High Availability' : 'Loading...'
           };
-          const reservations = bssData?.reservations || [];
+          const reservations = (bssData?.reservations || []).map(r => {
+            if (r.status === 'RESERVED' && !activeReservedSlotSet.has(r.slot_number)) {
+              return { ...r, status: 'REPLACED' };
+            }
+            return r;
+          });
 
           const handleSlotAction = async (slot) => {
             if (bssBusy) return;
@@ -2411,7 +2585,11 @@ export default function SimpleProjectDashboard({
                 </div>
 
                 <div className="grid grid-cols-5 sm:grid-cols-10 gap-2 pt-2">
-                  {slots.map((slot) => {
+                  {isBssLoadingInitial ? (
+                    Array.from({ length: 20 }).map((_, idx) => (
+                      <div key={idx} className="p-2 rounded-xl border border-slate-200 bg-slate-100 animate-pulse h-16" />
+                    ))
+                  ) : slots.map((slot) => {
                     const isReserved = slot.reserved_until && new Date(slot.reserved_until) > new Date();
                     return (
                       <button
@@ -2518,30 +2696,50 @@ export default function SimpleProjectDashboard({
 
           const b1DecisionText = b1Live
             ? `${tbLiveMetrics.loadDecision || tbLiveMetrics.bayStatus || 'ONLINE'} (${tbLiveMetrics.throttleLevel ?? 100}%)`
-            : 'Not Connected';
+            : 'Standby';
           const b2DecisionText = b2Live
             ? `${tbBay2Metrics.loadDecision || tbBay2Metrics.bayStatus || 'ONLINE'} (${tbBay2Metrics.throttleLevel ?? 100}%)`
-            : 'Waiting for VS Code Wokwi';
+            : (opsMode === 'lab' ? 'Waiting for VS Code Wokwi' : 'Standby');
 
-          const b1LedText = b1Live
-            ? ((tbLiveMetrics.bayStatus !== 'CHARGING')
-                ? 'LEDs OFF (Bay FREE)'
-                : (tbLiveMetrics.throttleLevel <= 50 || tbLiveMetrics.loadDecision === 'DEFER')
-                  ? 'SOLID RED LED (50% Power / Cutoff)'
-                  : (tbLiveMetrics.throttleLevel < 100)
-                    ? 'BLINKING RED LED (70% Power Throttle)'
-                    : 'GREEN LED GLOW (100% Power Allocation)')
-            : 'Connect ThingsBoard to view COM5 hardware';
+          const b1LedText = opsMode === 'lab'
+            ? (b1Live
+                ? ((tbLiveMetrics.bayStatus !== 'CHARGING')
+                    ? 'LEDs OFF (Bay FREE)'
+                    : (tbLiveMetrics.throttleLevel <= 50 || tbLiveMetrics.loadDecision === 'DEFER')
+                      ? 'SOLID RED LED (50% Power / Cutoff)'
+                      : (tbLiveMetrics.throttleLevel < 100)
+                        ? 'BLINKING RED LED (70% Power Throttle)'
+                        : 'GREEN LED GLOW (100% Power Allocation)')
+                : 'Connect ThingsBoard to view COM5 hardware')
+            : (b1Live
+                ? ((tbLiveMetrics.bayStatus !== 'CHARGING')
+                    ? 'Dispenser Ready (0 W draw)'
+                    : (tbLiveMetrics.throttleLevel <= 50 || tbLiveMetrics.loadDecision === 'DEFER')
+                      ? 'Throttled 50% (Grid Cap Active)'
+                      : (tbLiveMetrics.throttleLevel < 100)
+                        ? 'Smart Taper 70% Power'
+                        : 'Full Power Allocation (100%)')
+                : 'Connect live bays to monitor Bay A');
 
-          const b2LedText = b2Live
-            ? ((tbBay2Metrics.bayStatus !== 'CHARGING')
-                ? 'Wokwi LEDs OFF (Bay FREE)'
-                : (tbBay2Metrics.throttleLevel <= 50 || tbBay2Metrics.loadDecision === 'DEFER')
-                  ? 'Wokwi SOLID RED LED (50% Power / Cutoff)'
-                  : (tbBay2Metrics.throttleLevel < 100)
-                    ? 'Wokwi BLINKING RED LED (70% Power Throttle)'
-                    : 'Wokwi GREEN LED GLOW (100% Power Allocation)')
-            : 'Run BAY2 project in VS Code Wokwi Simulator';
+          const b2LedText = opsMode === 'lab'
+            ? (b2Live
+                ? ((tbBay2Metrics.bayStatus !== 'CHARGING')
+                    ? 'Wokwi LEDs OFF (Bay FREE)'
+                    : (tbBay2Metrics.throttleLevel <= 50 || tbBay2Metrics.loadDecision === 'DEFER')
+                      ? 'Wokwi SOLID RED LED (50% Power / Cutoff)'
+                      : (tbBay2Metrics.throttleLevel < 100)
+                        ? 'Wokwi BLINKING RED LED (70% Power Throttle)'
+                        : 'Wokwi GREEN LED GLOW (100% Power Allocation)')
+                : 'Run BAY2 project in VS Code Wokwi Simulator')
+            : (b2Live
+                ? ((tbBay2Metrics.bayStatus !== 'CHARGING')
+                    ? 'Dispenser Ready (0 W draw)'
+                    : (tbBay2Metrics.throttleLevel <= 50 || tbBay2Metrics.loadDecision === 'DEFER')
+                      ? 'Throttled 50% (Grid Cap Active)'
+                      : (tbBay2Metrics.throttleLevel < 100)
+                        ? 'Smart Taper 70% Power'
+                        : 'Full Power Allocation (100%)')
+                : 'Connect live bays to monitor Bay B');
 
           return (
           <div className="space-y-6">
@@ -2551,27 +2749,47 @@ export default function SimpleProjectDashboard({
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 uppercase">
-                      Real 2-Bay Station (Breadboard + VS Code Wokwi)
+                      {opsMode === 'lab' ? 'Real 2-Bay Station (Breadboard + VS Code Wokwi)' : 'Edge AI Dual-Bay Load Balancer'}
                     </span>
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 ${
                       b1Live ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
                     }`}>
                       {b1Live && <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-ping" />}
-                      BAY 1 (COM5): {b1Live ? tbLiveMetrics.bayStatus : 'Offline'}
+                      {opsMode === 'lab' ? 'BAY 1 (COM5)' : 'Bay A'}: {b1Live ? tbLiveMetrics.bayStatus : 'Offline'}
                     </span>
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 ${
                       b2Live ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
                     }`}>
                       {b2Live && <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-ping" />}
-                      BAY 2 (Wokwi): {b2Live ? tbBay2Metrics.bayStatus : 'Waiting'}
+                      {opsMode === 'lab' ? 'BAY 2 (Wokwi)' : 'Bay B'}: {b2Live ? tbBay2Metrics.bayStatus : (opsMode === 'lab' ? 'Waiting' : 'Offline')}
                     </span>
+                    <div className="inline-flex bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-[10px]">
+                      <button
+                        type="button"
+                        onClick={() => setOpsMode('customer')}
+                        className={`px-2 py-0.5 rounded font-bold ${opsMode === 'customer' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600'}`}
+                      >
+                        Customer View
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOpsMode('lab')}
+                        className={`px-2 py-0.5 rounded font-bold ${opsMode === 'lab' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'}`}
+                      >
+                        Lab View
+                      </button>
+                    </div>
                   </div>
                   <h2 className="text-base font-bold text-slate-900 mt-1.5 flex items-center gap-2">
-                    <Zap className="w-5 h-5 text-blue-600" />
-                    Live Multi-Bay Edge AI Comparison — Physical BAY 1 vs Wokwi BAY 2 ({stationMaxW} W Cap)
+                    <Zap className="w-5 h-5 text-blue-600 shrink-0" />
+                    {opsMode === 'lab'
+                      ? `Live Multi-Bay Edge AI Comparison — Physical BAY 1 vs Wokwi BAY 2 (${stationMaxW} W Cap)`
+                      : `Dynamic Dual-Bay Power Sharing & SoC Prioritization (${stationMaxW} W Feeder Cap)`}
                   </h2>
                   <p className="text-xs text-slate-600 mt-0.5">
-                    Compares live ESP32 breadboard telemetry (BAY 1) against your VS Code Wokwi simulator (BAY 2) — zero simulated Bay 2 data.
+                    {opsMode === 'lab'
+                      ? 'Compares live ESP32 breadboard telemetry (BAY 1) against your VS Code Wokwi simulator (BAY 2) — zero simulated Bay 2 data.'
+                      : 'Prioritizes vehicles below 80% SoC (CC fast-charge) while gently tapering >80% SoC vehicles (CV mode) to protect grid feeders.'}
                   </p>
                 </div>
 
@@ -2628,11 +2846,13 @@ export default function SimpleProjectDashboard({
 
               {/* 2-Bay Side-by-Side Live Telemetry Comparison */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* BAY 1 (Physical Breadboard) */}
+                {/* BAY 1 (Physical Breadboard / Charger Bay A) */}
                 <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-4 space-y-3">
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="text-xs font-bold text-slate-900">BAY 1 — Physical Breadboard (COM5)</span>
+                      <span className="text-xs font-bold text-slate-900">
+                        {opsMode === 'lab' ? 'BAY 1 — Physical Breadboard (COM5)' : 'Charger Bay A — Primary Connector'}
+                      </span>
                       <span className="block text-[11px] text-slate-500 font-mono">
                         {b1LedText}
                       </span>
@@ -2687,11 +2907,13 @@ export default function SimpleProjectDashboard({
                   </div>
                 </div>
 
-                {/* BAY 2 (Real VS Code Wokwi Simulator) */}
+                {/* BAY 2 (Real VS Code Wokwi Simulator / Charger Bay B) */}
                 <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-4 space-y-3">
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="text-xs font-bold text-slate-900">BAY 2 — VS Code Wokwi ESP32</span>
+                      <span className="text-xs font-bold text-slate-900">
+                        {opsMode === 'lab' ? 'BAY 2 — VS Code Wokwi ESP32' : 'Charger Bay B — Secondary Connector'}
+                      </span>
                       <span className="block text-[11px] text-slate-500 font-mono">
                         {b2LedText}
                       </span>
@@ -2720,13 +2942,13 @@ export default function SimpleProjectDashboard({
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-center">
                     <div className="bg-white rounded-xl p-2 border border-slate-200">
-                      <span className="text-[10px] text-slate-600 block">Wokwi V / A</span>
+                      <span className="text-[10px] text-slate-600 block">{opsMode === 'lab' ? 'Wokwi V / A' : 'Bay B V / A'}</span>
                       <strong className="text-xs font-mono text-slate-900">
                         {b2Live ? `${tbBay2Metrics.voltage}V / ${tbBay2Metrics.current ?? 0}A` : '—'}
                       </strong>
                     </div>
                     <div className="bg-white rounded-xl p-2 border border-slate-200">
-                      <span className="text-[10px] text-slate-600 block">Wokwi Power</span>
+                      <span className="text-[10px] text-slate-600 block">{opsMode === 'lab' ? 'Wokwi Power' : 'Bay B Power'}</span>
                       <strong className="text-xs font-mono text-indigo-700">
                         {b2PowerW !== null ? `${b2PowerW} W` : '—'}
                       </strong>
@@ -2795,19 +3017,21 @@ export default function SimpleProjectDashboard({
                     onClick={async () => {
                       const { downloadScenarioCSV } = await import('../../utils/export.js');
                       downloadScenarioCSV(optimizationResult, cityData);
+                      showToast(`Downloaded CSV deployment plan for ${cityData.name}.`);
                     }}
                     className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl border border-slate-300/80 transition-colors shadow-sm"
                   >
-                    <Download className="w-4 h-4" />
+                    <Download className="w-4 h-4 shrink-0" />
                     <span>Download CSV</span>
                   </button>
 
                   <a
                     href="/VoltGrid_AI_Project_Guide_and_Deck.pdf"
                     download="VoltGrid_AI_Project_Guide_and_Deck.pdf"
+                    onClick={() => showToast('Downloading VoltGrid AI Project Guide PDF...')}
                     className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl border border-slate-300/80 transition-colors shadow-sm"
                   >
-                    <Download className="w-4 h-4" />
+                    <Download className="w-4 h-4 shrink-0" />
                     <span>Project Guide PDF</span>
                   </a>
 
@@ -2816,17 +3040,18 @@ export default function SimpleProjectDashboard({
                     onClick={async () => {
                       const { printScenarioReport } = await import('../../utils/export.js');
                       printScenarioReport(optimizationResult, cityData);
+                      showToast('Opened print / PDF report window.', 'info');
                     }}
                     className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm transition-colors"
                   >
-                    <Printer className="w-4 h-4" />
+                    <Printer className="w-4 h-4 shrink-0" />
                     <span>Print PDF Report</span>
                   </button>
                 </div>
               </div>
 
               {/* KPI Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="bg-slate-50/80 p-4 rounded-2xl border border-slate-200/80 text-center hover:bg-slate-50 transition-colors">
                   <span className="text-xs font-semibold text-slate-500 block">Network Coverage</span>
                   <div className="text-2xl font-mono font-bold text-slate-900 mt-1">
@@ -2867,6 +3092,82 @@ export default function SimpleProjectDashboard({
                   <span className="text-xs text-slate-500">Across {optimizationResult.stationCount} new stations</span>
                 </div>
               </div>
+
+              {/* Visual Impact Comparison Chart */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2">
+                <div className="bg-slate-50/80 border border-slate-200/80 rounded-2xl p-4 space-y-3.5">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                      Before vs Projected City Impact
+                    </h3>
+                    <span className="text-[11px] font-semibold text-blue-700">{optimizationResult.objectiveName}</span>
+                  </div>
+                  {[
+                    {
+                      label: 'Geographic Coverage (%)',
+                      before: optimizationResult.metrics.before.coverage,
+                      after: optimizationResult.metrics.after.coverage,
+                      color: 'bg-emerald-600'
+                    },
+                    {
+                      label: 'Urban EV Demand Served (%)',
+                      before: optimizationResult.metrics.before.demandServed,
+                      after: optimizationResult.metrics.after.demandServed,
+                      color: 'bg-blue-600'
+                    },
+                    {
+                      label: 'Average Hub Utilization (%)',
+                      before: optimizationResult.metrics.before.utilization,
+                      after: optimizationResult.metrics.after.utilization,
+                      color: 'bg-indigo-600'
+                    }
+                  ].map((row) => (
+                    <div key={row.label} className="space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between font-semibold text-slate-700">
+                        <span>{row.label}</span>
+                        <span className="font-mono text-[11px]">
+                          <span className="text-slate-400">{row.before}%</span> → <strong className="text-slate-900">{row.after}%</strong>
+                        </span>
+                      </div>
+                      <div className="relative h-3 bg-slate-200 rounded-full overflow-hidden">
+                        <div
+                          className="absolute inset-y-0 left-0 bg-slate-400/60 rounded-full"
+                          style={{ width: `${Math.min(100, row.before)}%` }}
+                        />
+                        <div
+                          className={`absolute inset-y-0 left-0 ${row.color} rounded-full opacity-90 transition-all`}
+                          style={{ width: `${Math.min(100, row.after)}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                  <div className="flex items-center gap-4 text-[10px] text-slate-500 pt-1">
+                    <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-slate-400/70 inline-block" /> Baseline</span>
+                    <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block" /> With Top {optimizationResult.stationCount} New Hubs</span>
+                  </div>
+                </div>
+
+                {/* Financial & Edge-AI Transformer Savings Summary */}
+                <div className="bg-slate-50/80 border border-slate-200/80 rounded-2xl p-4 space-y-3">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    Selected Portfolio Summary ({optimizationResult.selectedCandidates.length} Hubs)
+                  </h3>
+                  <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                    {optimizationResult.selectedCandidates.map((cand, idx) => (
+                      <div key={cand.id} className="bg-white border border-slate-200/80 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-900 truncate">#{idx + 1} {cand.name}</div>
+                          <div className="text-[10px] text-slate-500">{cand.suggested_config || '4x 120kW DC Fast'} · Grid {cand.grid_fit_score ?? 85}/100</div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <span className="font-mono font-bold text-emerald-700 block">+{cand.marginalLift ?? cand.estimated_coverage_lift}%</span>
+                          <span className="text-[10px] font-mono text-slate-500">Score {cand.composite_score}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -2875,10 +3176,15 @@ export default function SimpleProjectDashboard({
       {/* THINGSBOARD CONFIGURATION MODAL DIALOG                         */}
       {/* ============================================================== */}
       {isTbModalOpen && (
-        <div className="fixed inset-0 z-[1200] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-5 max-h-[90vh] overflow-y-auto">
+        <div
+          className="fixed inset-0 z-[1200] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-fade-in"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsTbModalOpen(false);
+          }}
+        >
+          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 flex flex-col max-h-[90vh] overflow-hidden">
             {/* Modal Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 shrink-0">
               <div className="flex items-center gap-2">
                 <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
                   <Radio className="w-5 h-5" />
@@ -2898,6 +3204,8 @@ export default function SimpleProjectDashboard({
               </button>
             </div>
 
+            {/* Modal Scrollable Body */}
+            <div className="p-6 overflow-y-auto space-y-4 flex-1">
             {/* Connection Mode Tabs */}
             <div className="flex gap-1.5 p-1 bg-slate-100/80 rounded-xl">
               <button
@@ -3117,8 +3425,9 @@ export default function SimpleProjectDashboard({
               )}
             </div>
 
-            {/* Modal Actions */}
-            <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            </div>
+            {/* Modal Pinned Actions Footer */}
+            <div className="px-6 py-3.5 border-t border-slate-100 bg-slate-50/90 flex flex-wrap items-center justify-between gap-2 shrink-0">
               <button
                 type="button"
                 disabled={isTesting}
@@ -3129,7 +3438,7 @@ export default function SimpleProjectDashboard({
                   setIsTesting(false);
                   setTestResult(res);
                 }}
-                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl flex items-center gap-1.5"
+                className="min-h-[40px] px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-semibold rounded-xl flex items-center gap-1.5"
               >
                 {isTesting ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Radio className="w-3.5 h-3.5" />}
                 {isTesting ? 'Testing...' : 'Test Connection'}
@@ -3144,8 +3453,9 @@ export default function SimpleProjectDashboard({
                     setIsLiveActive(true);
                     setTbStatus('CONNECTING');
                     setIsTbModalOpen(false);
+                    showToast('Configuration saved — connecting to live telemetry bridge...');
                   }}
-                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm"
+                  className="min-h-[40px] px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm"
                 >
                   Save &amp; Connect
                 </button>
@@ -3258,6 +3568,21 @@ export default function SimpleProjectDashboard({
           />
         )}
       </Suspense>
+
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-4 right-4 z-[1300] max-w-sm px-4 py-3 rounded-xl shadow-xl border text-xs font-bold flex items-center gap-2 ${
+            toast.type === 'info'
+              ? 'bg-slate-900 text-white border-slate-700'
+              : 'bg-emerald-700 text-white border-emerald-600'
+          }`}
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{toast.message}</span>
+        </div>
+      )}
     </div>
   );
 }

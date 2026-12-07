@@ -29,6 +29,13 @@ const VALID_VIEWS = new Set([
 ]);
 
 const VALID_TABS = new Set(['map', 'directory', 'hardware', 'swap', 'balancer', 'analytics']);
+const TAB_ALIASES = {
+  iot: 'hardware',
+  bss: 'swap',
+  grid: 'balancer',
+  reports: 'analytics',
+  list: 'directory'
+};
 const VALID_CITIES = new Set(['bengaluru', 'mumbai', 'delhi']);
 
 function isUnknownPathname(pathname) {
@@ -42,14 +49,15 @@ function readUrlState() {
   }
   const params = new URLSearchParams(window.location.search);
   const viewParam = params.get('view');
-  const tabParam = params.get('tab');
+  const rawTab = (params.get('tab') || '').toLowerCase();
+  const normalizedTab = TAB_ALIASES[rawTab] || rawTab;
   const cityParam = params.get('city');
   const stationsParam = Number(params.get('stations'));
   const objParam = params.get('obj');
 
   return {
     view: VALID_VIEWS.has(viewParam) ? viewParam : 'simple',
-    tab: VALID_TABS.has(tabParam) ? tabParam : 'map',
+    tab: VALID_TABS.has(normalizedTab) ? normalizedTab : 'map',
     city: VALID_CITIES.has(cityParam) ? cityParam : 'bengaluru',
     stations: Number.isInteger(stationsParam) && stationsParam >= 1 && stationsParam <= 8 ? stationsParam : null,
     obj: objParam || null,
